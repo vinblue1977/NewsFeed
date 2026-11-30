@@ -1,6 +1,7 @@
 import { parseFeed } from './feed';
 import type { Feed } from './types';
 import { type Earnings, type Markets, parseEarnings, parseMarkets } from './markets';
+import { readAlerts, type PriceAlert } from './alerts';
 import { WATCH_KEY } from './settings';
 import { type Kernel, parseKernel } from './kernel';
 import { type OnThisDay, parseOnThisDay } from './onthisday';
@@ -122,6 +123,21 @@ export async function watchlistSymbols(key: string, symbols?: string[]): Promise
     if (!response.ok) return undefined;
     const saved = ((await response.json()) as { symbols?: unknown }).symbols;
     return Array.isArray(saved) && saved.every((v) => typeof v === 'string') ? (saved as string[]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Read (no `alerts`) or replace the saved price alerts. Resolves to the saved list, or undefined for any problem. */
+export async function watchlistAlerts(key: string, alerts?: PriceAlert[]): Promise<PriceAlert[] | undefined> {
+  if (!WATCH_KEY.test(key)) return undefined;
+  try {
+    const response = await fetch(WATCHLIST_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(alerts ? { key, alerts } : { key }),
+    });
+    return response.ok ? readAlerts(((await response.json()) as { alerts?: unknown }).alerts) : undefined;
   } catch {
     return undefined;
   }

@@ -19,7 +19,7 @@ from ingest.earnings import build_earnings, is_due
 from ingest.espn_pictures import add_pictures
 from ingest.images import attach_images, known_images
 from ingest.kernel import build_kernel
-from ingest.markets import build_markets, fetch_vix
+from ingest.markets import build_markets, fetch_quotes
 from ingest.onthisday import build_onthisday
 from ingest.onthisday import is_due as onthisday_is_due
 from ingest.page_pictures import add_page_pictures
@@ -28,7 +28,7 @@ from ingest.schedule import build_schedule
 from ingest.schedule import is_due as schedule_is_due
 from ingest.scores import build_scores
 from ingest.sources import SOURCES
-from ingest.watchlist import read_watchlist
+from ingest.watchlist import read_alerts, read_watchlist
 from ingest.weather import build_weather
 
 logger = logging.getLogger()
@@ -216,22 +216,30 @@ def notify(
         return "failed"
 
 
-def vix_push(s3: Any, now: datetime | None = None) -> str:
-    """Push when the VIX touches its alert level (see ingest.push.vix_alert). Never raises. The push state (shared with the main
-    run) is read and written only when a VIX alert is actually going out, so a run with nothing to send touches no S3 state."""
+def price_push(s3: Any, now: datetime | None = None) -> str:
+    """Push the price alerts you set (see ingest.push.price_alerts). Never raises. The push state (shared with the main run) is
+    read only when some alert has been reached, and written only when one goes out."""
     try:
-        from ingest.push import load_config, run_push, vix_alert
+        from ingest.push import load_config, price_alerts, run_push
 
         config = load_config()
-        if config is None or not config.registration.vix:
+        if config is None or not config.registration.prices:
             return "off"
-        now = now or datetime.now(UTC)
-        quote = fetch_vix(now=now)
-        if not vix_alert(quote, config.registration, {}, now):
+        rules = read_alerts(s3)
+        if not rules:
             return "none"
-        return run_push(s3, {}, now=now, config=config, vix=quote)
+        now = now or datetime.now(UTC)
+        quotes = fetch_quotes((r["symbol"] for r in rules), now=now)
+        for rule in rules:
+            if not quotes.get(rule["symbol"], {}).get("ok"):
+                logger.warning(
+                    "price alert for %s: no quote could be read", rule["symbol"]
+                )  # a typo never fires; say so in the log
+        if not price_alerts(rules, quotes, config.registration, {}, now):
+            return "none"
+        return run_push(s3, {}, now=now, config=config, prices=(rules, quotes))
     except Exception:  # noqa: BLE001
-        logger.exception("VIX push failed")
+        logger.exception("price alerts failed")
         return "failed"
 
 
@@ -258,7 +266,7 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
     location = cached_location()
     if event.get("only") == "markets":
         forced = event.get("force") is True  # a watchlist edit: no reason to check the VIX again
-        return {**run_markets(s3, location, force=forced), "vix": "skipped" if forced else vix_push(s3)}
+        return {**run_markets(s3, location, force=forced), "prices": "skipped" if forced else price_push(s3)}
     watch_key = location.get("watch_key")
     symbols = saved_symbols(s3, watch_key) or []
     pool = ThreadPoolExecutor(max_workers=7)

@@ -11,6 +11,7 @@ freshness itself."""
 import json
 import math
 import time
+from collections.abc import Iterable
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import UTC, datetime
 from typing import Any
@@ -145,10 +146,20 @@ def _fetch_history(symbol: str, get: Any) -> list[float]:
     return values
 
 
-def fetch_vix(*, getter: Any = None, now: datetime | None = None) -> dict[str, Any]:
-    """The latest ^VIX quote (`ok: false` if it could not be read). One request; never raises."""
+def fetch_quotes(symbols: Iterable[str], *, getter: Any = None, now: datetime | None = None) -> dict[str, dict[str, Any]]:
+    """The latest quote of each symbol (`ok: false` if it could not be read), fetched together. Never raises."""
     get = getter or (lambda url: fetch(url, accept=JSON_ACCEPT, deadline_seconds=DEADLINE_SECONDS, user_agent=USER_AGENT))
-    return _fetch_quote(premarket.VIX, now or datetime.now(UTC), get)
+    when = now or datetime.now(UTC)
+    wanted = list(dict.fromkeys(symbols))
+    if not wanted:
+        return {}
+    pool = ThreadPoolExecutor(max_workers=len(wanted))
+    try:
+        futures = {s: pool.submit(_fetch_quote, s, when, get) for s in wanted}
+        wait(futures.values(), timeout=WAIT_SECONDS)
+        return {s: f.result() if f.done() else {"symbol": s, "ok": False} for s, f in futures.items()}
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def build_markets(tickers: list[str] | None = None, *, getter: Any = None, now: datetime | None = None) -> dict[str, Any]:
