@@ -1,7 +1,8 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
-import { loadEarnings, loadFeed, loadKernel, loadOnThisDay, loadSchedule, loadScores, loadWatchlist, loadWeather, watchlistSymbols } from './api';
+import { loadEarnings, loadFeed, loadKernel, loadOnThisDay, loadSchedule, loadScores, loadWatchlist, loadWeather, watchlistAlerts, watchlistSymbols } from './api';
+import { formatAlerts, parseAlertText, type PriceAlert } from './alerts';
 import { useChrome } from './chrome';
 import { type Kernel, kernelFresh, kernelTitle } from './kernel';
 import { type Fact, factFor, type OnThisDay } from './onthisday';
@@ -877,6 +878,45 @@ function WatchlistEditor({ watchKey, update, onSaved }: { watchKey: string; upda
   );
 }
 
+/** Price alerts: one rule per line ("^VIX > 30"). They use the key saved with the watchlist and are checked while a market is open. */
+function AlertsEditor({ watchKey }: { watchKey: string }) {
+  const [text, setText] = useState('');
+  const [loaded, setLoaded] = useState(false);  // Save stays off until the saved rules are shown, so an empty box never wipes them
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const keyOk = WATCH_KEY.test(watchKey);
+  const run = async (alerts?: PriceAlert[]) => {
+    setBusy(true);
+    setMsg('');
+    const saved = await watchlistAlerts(watchKey, alerts);
+    setBusy(false);
+    if (!saved) { setMsg('Could not reach your alerts. Check the key above and the rules.'); return; }
+    setText(formatAlerts(saved));
+    setLoaded(true);
+    setMsg(alerts ? 'Saved.' : `${saved.length} alerts loaded.`);
+  };
+  const save = () => {
+    const parsed = parseAlertText(text);
+    if (parsed.error) setMsg(parsed.error); else void run(parsed.alerts);
+  };
+  return (
+    <details class="card fold" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open && !loaded && keyOk && !busy) void run(); }}>
+      <summary>Edit price alerts</summary>
+      {!keyOk && <p class="note">Save your key in Edit watchlist symbols first.</p>}
+      <label class="fld">One rule per line, like ^VIX &gt; 30 or NVDA &lt; 100
+        <textarea rows={4} autocapitalize="characters" spellcheck={false} value={text}
+          onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
+      </label>
+      <div class="btns">
+        <button type="button" class="btn g" disabled={!keyOk || busy} onClick={() => void run()}>Load saved</button>
+        <button type="button" class="btn" disabled={!keyOk || busy || !loaded} onClick={save}>Save</button>
+      </div>
+      <p class="note">You get one push a day for each rule when the price (or the day's high or low) reaches the level. Until you save a list, ^VIX &gt; 30 is the only alert.</p>
+      {msg && <p class="note" role="status">{msg}</p>}
+    </details>
+  );
+}
+
 /** The Follow button on a sub-topic's list: it shows whether the topic is followed and flips that. */
 function FollowButton({ sub, following, onFollow }: { sub: string; following: string[]; onFollow: (key: string) => void }) {
   const key = topicKey(sub);
@@ -1076,8 +1116,8 @@ function PushSection({ prefs, onChange }: { prefs: PushPrefs; onChange: (next: P
             <li><label>Weather alerts
               <input type="checkbox" checked={prefs.weather} onChange={(e) => onChange({ ...prefs, weather: e.currentTarget.checked })} />
             </label></li>
-            <li><label>VIX at 30 or above
-              <input type="checkbox" checked={prefs.vix} onChange={(e) => onChange({ ...prefs, vix: e.currentTarget.checked })} />
+            <li><label>Price alerts
+              <input type="checkbox" checked={prefs.prices} onChange={(e) => onChange({ ...prefs, prices: e.currentTarget.checked })} />
             </label></li>
             <li><label>Village alerts
               <input type="checkbox" checked={prefs.alerts} onChange={(e) => onChange({ ...prefs, alerts: e.currentTarget.checked })} />
@@ -1090,7 +1130,7 @@ function PushSection({ prefs, onChange }: { prefs: PushPrefs; onChange: (next: P
             </label></li>
           </ul>
           <p class="note">Village alerts come from your village's own alert feed and are sent even during quiet hours.</p>
-          {prefs.topics.length === 0 && <p class="note">No news topics are chosen, so only {[prefs.weather && 'weather alerts', prefs.vix && 'VIX alerts', prefs.alerts && 'village alerts'].filter(Boolean).join(' and ') || 'nothing'} will be sent.</p>}
+          {prefs.topics.length === 0 && <p class="note">No news topics are chosen, so only {[prefs.weather && 'weather alerts', prefs.prices && 'price alerts', prefs.alerts && 'village alerts'].filter(Boolean).join(' and ') || 'nothing'} will be sent.</p>}
         </>
       )}
       {state === 'enabled' && (
@@ -1175,6 +1215,7 @@ function SettingsScreen({ settings, update, sources, health, suggestions, market
       </details>
       <div class="grp">Markets watchlist</div>
       <WatchlistEditor watchKey={settings.watchKey} update={update} onSaved={onSaved} />
+      <AlertsEditor watchKey={settings.watchKey} />
       {symbols.length === 0 && <p class="note">{!settings.watchKey ? 'Add your key above to see your watchlist.' : markets ? 'No symbols yet.' : marketsLoaded ? 'Watchlist unavailable right now.' : 'Loading the watchlist…'}</p>}
       {symbols.length > 0 && (
         <details class="card fold">

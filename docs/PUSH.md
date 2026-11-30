@@ -1,6 +1,6 @@
 # Push notifications: one-time setup
 
-The app can send you notifications (breaking stories, weather alerts, VIX alerts, village alerts). There is no public sign-up endpoint: you copy your phone's subscription into AWS once, by hand. Everything below runs on your own machine and phone. No secret value is ever pasted into chat or committed to the repo.
+The app can send you notifications (breaking stories, weather alerts, price alerts, village alerts). There is no public sign-up endpoint: you copy your phone's subscription into AWS once, by hand. Everything below runs on your own machine and phone. No secret value is ever pasted into chat or committed to the repo.
 
 ## What goes where
 
@@ -31,7 +31,7 @@ The app can send you notifications (breaking stories, weather alerts, VIX alerts
 
 4. **Install the app on your iPhone** (iOS 16.4 or later): open the site in Safari, Share, Add to Home Screen, then open it from the new icon. Notifications only work for an app opened from the Home Screen.
 
-5. **Turn them on:** Settings, Notifications, Turn on notifications, and allow the iOS prompt. Choose the topics, weather alerts, the VIX alert (one push a day when the VIX touches 30 or above) and quiet hours you want.
+5. **Turn them on:** Settings, Notifications, Turn on notifications, and allow the iOS prompt. Choose the topics, weather alerts, price alerts and quiet hours you want.
 
 6. **Copy the registration:** tap Copy registration. If the copy fails, a box with the text appears: select it and copy it.
 
@@ -41,7 +41,7 @@ The app can send you notifications (breaking stories, weather alerts, VIX alerts
    aws ssm put-parameter --name /news/push/registration --type SecureString --overwrite --value '<paste here>'
    ```
 
-   The registration is JSON: `{"v":1,"site":"https://<the app's address>","subscription":{...},"prefs":{"topics":[...],"weather":true,"vix":true,"alerts":true,"quiet":{"start":"22:00","end":"07:00"},"tz":"America/Chicago"}}`.
+   The registration is JSON: `{"v":1,"site":"https://<the app's address>","subscription":{...},"prefs":{"topics":[...],"weather":true,"prices":true,"alerts":true,"quiet":{"start":"22:00","end":"07:00"},"tz":"America/Chicago"}}`.
 
 8. **Delete `vapid.json`** from the folder it was created in.
 
@@ -80,3 +80,7 @@ The sender sends `{"title", "body", "url", "tag"}`. Tapping it opens the app on 
 ## Sending a test notification
 
 To check the whole path (even in quiet hours), invoke the ingest Lambda by hand with the event `{"only": "push-test"}`. It sends one "Test notification" and ignores quiet hours, the caps and the dedupe state. The response says `"push": "sent"`, `"off"` (no valid registration), `"expired"` or `"failed"` (see the Lambda log).
+
+## Price alerts
+
+Set them in the Markets tab: "Edit price alerts", one rule per line, like `^VIX > 30` or `NVDA < 100`. They are stored privately with the watchlist (use the same key) and are separate from it. While a market is open the 5-minute markets run checks each rule and sends one push per rule per day when the price, or the day's high (for `>`) or low (for `<`), reaches the level. Price alerts ignore the daily cap and wait out quiet hours. Until you save a list, `^VIX > 30` is the only alert. The "Price alerts" switch in Settings turns them all off (copy the registration again afterwards). You can change the rules without touching the registration.

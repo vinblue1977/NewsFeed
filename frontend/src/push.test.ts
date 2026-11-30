@@ -55,11 +55,11 @@ describe('preferences', () => {
   it('defaults to every topic, weather and village alerts on and quiet 22:00-07:00', () => {
     expect(parsePushPrefs(undefined)).toEqual(DEFAULT_PUSH);
     expect(parsePushPrefs('junk')).toEqual(DEFAULT_PUSH);
-    expect(DEFAULT_PUSH).toEqual({ topics: ['us', 'world', 'india', 'sports', 'local'], weather: true, vix: true, alerts: true, quietStart: '22:00', quietEnd: '07:00' });
+    expect(DEFAULT_PUSH).toEqual({ topics: ['us', 'world', 'india', 'sports', 'local'], weather: true, prices: true, alerts: true, quietStart: '22:00', quietEnd: '07:00' });
   });
   it('keeps what is valid and drops the rest, in the fixed topic order', () => {
     expect(parsePushPrefs({ topics: ['local', 'us', 'bogus', 7], weather: false, alerts: false, quietStart: '23:30', quietEnd: '25:00' }))
-      .toEqual({ topics: ['us', 'local'], weather: false, vix: true, alerts: false, quietStart: '23:30', quietEnd: '07:00' });
+      .toEqual({ topics: ['us', 'local'], weather: false, prices: true, alerts: false, quietStart: '23:30', quietEnd: '07:00' });
     expect(parsePushPrefs({ topics: [] }).topics).toEqual([]);
   });
   it('turns village alerts on for settings saved before they existed, and ignores a value that is not a boolean', () => {
@@ -67,22 +67,26 @@ describe('preferences', () => {
     expect(parsePushPrefs({ alerts: 'no' }).alerts).toBe(true);
     expect(parsePushPrefs({ alerts: false }).alerts).toBe(false);
   });
-  it('turns the VIX alert on for old settings, ignores a non-boolean, and keeps an explicit off', () => {
-    expect(parsePushPrefs({ topics: ['us'] }).vix).toBe(true);
-    expect(parsePushPrefs({ vix: 'no' }).vix).toBe(true);
-    expect(parsePushPrefs({ vix: false }).vix).toBe(false);
+  it('turns price alerts on for old settings, ignores a non-boolean, and keeps an explicit off', () => {
+    expect(parsePushPrefs({ topics: ['us'] }).prices).toBe(true);
+    expect(parsePushPrefs({ prices: 'no' }).prices).toBe(true);
+    expect(parsePushPrefs({ vix: false }).prices).toBe(false);  // the old VIX switch, saved before it was renamed
+    expect(parsePushPrefs({ vix: false, prices: true }).prices).toBe(true);
+    expect(parsePushPrefs({ prices: false }).prices).toBe(false);
+    expect(parsePushPrefs({ vix: false }).prices).toBe(false);  // the old VIX switch, saved before this was renamed
+    expect(parsePushPrefs({ vix: false, prices: true }).prices).toBe(true);
   });
 });
 
 describe('registration', () => {
   const sub = { endpoint: 'https://push.example/abc', keys: { p256dh: 'P', auth: 'A' } };
   it('builds exactly the agreed blob', () => {
-    expect(JSON.parse(registration(sub, { topics: ['us', 'sports'], weather: true, vix: true, alerts: true, quietStart: '22:00', quietEnd: '07:00' }, 'America/Chicago', 'https://news.example')))
-      .toEqual({ v: 1, site: 'https://news.example', subscription: sub, prefs: { topics: ['us', 'sports'], weather: true, vix: true, alerts: true, quiet:{ start: '22:00', end: '07:00' }, tz: 'America/Chicago' } });
+    expect(JSON.parse(registration(sub, { topics: ['us', 'sports'], weather: true, prices: true, alerts: true, quietStart: '22:00', quietEnd: '07:00' }, 'America/Chicago', 'https://news.example')))
+      .toEqual({ v: 1, site: 'https://news.example', subscription: sub, prefs: { topics: ['us', 'sports'], weather: true, prices: true, alerts: true, quiet:{ start: '22:00', end: '07:00' }, tz: 'America/Chicago' } });
   });
-  it('carries a switched-off VIX alert into the blob', () => {
-    const off = { ...DEFAULT_PUSH, vix: false };
-    expect(JSON.parse(registration(sub, off, 'America/Chicago', 'https://news.example')).prefs.vix).toBe(false);
+  it('carries switched-off price alerts into the blob', () => {
+    const off = { ...DEFAULT_PUSH, prices: false };
+    expect(JSON.parse(registration(sub, off, 'America/Chicago', 'https://news.example')).prefs.prices).toBe(false);
   });
   it('reads a subscription and rejects incomplete or non-https ones', () => {
     expect(readSubscription({ endpoint: 'https://push.example/abc', keys: { p256dh: 'P', auth: 'A' }, expirationTime: null })).toEqual(sub);
