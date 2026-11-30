@@ -19,7 +19,7 @@ from ingest.earnings import build_earnings, is_due
 from ingest.espn_pictures import add_pictures
 from ingest.images import attach_images, known_images
 from ingest.kernel import build_kernel
-from ingest.markets import build_markets
+from ingest.markets import build_markets, fetch_vix
 from ingest.onthisday import build_onthisday
 from ingest.onthisday import is_due as onthisday_is_due
 from ingest.page_pictures import add_page_pictures
@@ -216,6 +216,25 @@ def notify(
         return "failed"
 
 
+def vix_push(s3: Any, now: datetime | None = None) -> str:
+    """Push when the VIX touches its alert level (see ingest.push.vix_alert). Never raises. The push state (shared with the main
+    run) is read and written only when a VIX alert is actually going out, so a run with nothing to send touches no S3 state."""
+    try:
+        from ingest.push import load_config, run_push, vix_alert
+
+        config = load_config()
+        if config is None or not config.registration.vix:
+            return "off"
+        now = now or datetime.now(UTC)
+        quote = fetch_vix(now=now)
+        if not vix_alert(quote, config.registration, {}, now):
+            return "none"
+        return run_push(s3, {}, now=now, config=config, vix=quote)
+    except Exception:  # noqa: BLE001
+        logger.exception("VIX push failed")
+        return "failed"
+
+
 def send_push_test() -> str:
     """The one-off test message (see ingest.push.send_test). Never raises."""
     try:
@@ -238,7 +257,8 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
     s3 = boto3.client("s3")
     location = cached_location()
     if event.get("only") == "markets":
-        return run_markets(s3, location, force=event.get("force") is True)
+        forced = event.get("force") is True  # a watchlist edit: no reason to check the VIX again
+        return {**run_markets(s3, location, force=forced), "vix": "skipped" if forced else vix_push(s3)}
     watch_key = location.get("watch_key")
     symbols = saved_symbols(s3, watch_key) or []
     pool = ThreadPoolExecutor(max_workers=7)

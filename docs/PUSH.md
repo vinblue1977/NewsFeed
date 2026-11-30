@@ -1,6 +1,6 @@
 # Push notifications: one-time setup
 
-The app can send you notifications (breaking stories, weather alerts, village alerts). There is no public sign-up endpoint: you copy your phone's subscription into AWS once, by hand. Everything below runs on your own machine and phone. No secret value is ever pasted into chat or committed to the repo.
+The app can send you notifications (breaking stories, weather alerts, VIX alerts, village alerts). There is no public sign-up endpoint: you copy your phone's subscription into AWS once, by hand. Everything below runs on your own machine and phone. No secret value is ever pasted into chat or committed to the repo.
 
 ## What goes where
 
@@ -31,7 +31,7 @@ The app can send you notifications (breaking stories, weather alerts, village al
 
 4. **Install the app on your iPhone** (iOS 16.4 or later): open the site in Safari, Share, Add to Home Screen, then open it from the new icon. Notifications only work for an app opened from the Home Screen.
 
-5. **Turn them on:** Settings, Notifications, Turn on notifications, and allow the iOS prompt. Choose the topics, weather alerts and quiet hours you want.
+5. **Turn them on:** Settings, Notifications, Turn on notifications, and allow the iOS prompt. Choose the topics, weather alerts, the VIX alert (one push a day when the VIX touches 30 or above) and quiet hours you want.
 
 6. **Copy the registration:** tap Copy registration. If the copy fails, a box with the text appears: select it and copy it.
 
@@ -41,7 +41,7 @@ The app can send you notifications (breaking stories, weather alerts, village al
    aws ssm put-parameter --name /news/push/registration --type SecureString --overwrite --value '<paste here>'
    ```
 
-   The registration is JSON: `{"v":1,"site":"https://<the app's address>","subscription":{...},"prefs":{"topics":[...],"weather":true,"alerts":true,"quiet":{"start":"22:00","end":"07:00"},"tz":"America/Chicago"}}`.
+   The registration is JSON: `{"v":1,"site":"https://<the app's address>","subscription":{...},"prefs":{"topics":[...],"weather":true,"vix":true,"alerts":true,"quiet":{"start":"22:00","end":"07:00"},"tz":"America/Chicago"}}`.
 
 8. **Delete `vapid.json`** from the folder it was created in.
 
