@@ -50,6 +50,9 @@ PER_DAY = 5
 KEEP = timedelta(days=3)
 KEEP_WEATHER = timedelta(days=14)  # a long-lived warning (a heat wave) must not be pushed again when its dedupe entry ages out
 WEATHER_REPEAT = timedelta(hours=6)  # the NWS reissues a continuing warning under a new id: one push per event name per 6 hours
+VIX_LEVEL = 30.0  # push when the VIX touches this or goes above it (the day high counts: a spike between two runs is not missed)
+VIX_FRESH = timedelta(hours=2)  # a quote whose last trade is older than this is yesterday's session, not news
+UNCAPPED = frozenset({"weather", "vix"})  # exempt from the daily cap (weather also ignores quiet hours)
 DEFAULT_QUIET = (22 * 60, 7 * 60)  # 22:00 to 07:00, when the registration says nothing
 CONFIG_TTL_SECONDS = 600  # an edit to the parameters reaches a warm container within this long
 NEGATIVE_TTL_SECONDS = 60  # "not set up" is re-checked sooner, so registering the phone takes effect within a minute
@@ -71,6 +74,7 @@ class Registration:
     tz: ZoneInfo
     site: str  # https://<the app's origin>: the VAPID `sub` claim (the deploy cannot know it: see parse_registration)
     alerts: bool = True  # push the village alert feeds (a registration made before this existed gets them)
+    vix: bool = True  # push when the VIX touches VIX_LEVEL (a registration made before this existed gets it)
 
 
 @dataclass(frozen=True)
@@ -130,6 +134,7 @@ def parse_registration(raw: str) -> Registration | None:
             tz=ZoneInfo(str(prefs.get("tz", "UTC"))),
             site=site.rstrip("/"),
             alerts=prefs.get("alerts") is not False,
+            vix=prefs.get("vix") is not False,
         )
     except Exception:  # noqa: BLE001  (bad JSON, a missing field, an unknown time zone: all mean "not registered")
         logger.warning("push registration is missing or invalid; no notifications are sent")
@@ -263,6 +268,25 @@ def weather_alerts(weather: dict[str, Any] | None, reg: Registration, sent: dict
     return [n for _, n in found]
 
 
+def vix_alert(vix: dict[str, Any] | None, reg: Registration, sent: dict[str, Any], now: datetime) -> list[Notification]:
+    """One push per local day when the VIX quote shows a price or a day high at VIX_LEVEL or above."""
+    if not reg.vix or not isinstance(vix, dict) or vix.get("ok") is not True:
+        return []
+    traded = _when(vix.get("last_trade"))
+    if traded is None or not timedelta(0) <= now - traded < VIX_FRESH:
+        return []
+    levels = [v for v in (vix.get("price"), vix.get("day_high")) if isinstance(v, int | float) and not isinstance(v, bool)]
+    key = f"vix:{local_day(now, reg)}"
+    if not levels or max(levels) < VIX_LEVEL or key in sent:
+        return []
+    high, pct = max(levels), vix.get("change_pct")
+    price = next((v for v in [vix.get("price")] if v in levels), None)  # the price only if it is a real number
+    now_at = f"{price:.1f}" if price is not None else f"{high:.1f}"
+    move = f" \u00b7 {pct:+.1f}% today" if isinstance(pct, int | float) and not isinstance(pct, bool) else ""
+    title = f"VIX is at {now_at}" if price is not None and price >= VIX_LEVEL else f"VIX touched {high:.1f}"
+    return [Notification(kind="vix", id=key, title=title, body=f"Day high {high:.1f}{move}", url="/", topic="business")]
+
+
 def candidates(
     feed: dict[str, Any],
     reg: Registration,
@@ -271,13 +295,14 @@ def candidates(
     alert_ids: Iterable[str] = (),
     quiet: bool = False,
     weather: dict[str, Any] | None = None,
+    vix: dict[str, Any] | None = None,
 ) -> list[Notification]:
-    """Everything that could be pushed now: weather alerts, then village alerts, then breaking stories unless it is quiet (the
-    two kinds of alert go through quiet hours). The caps, dedupe and state in run_push apply to all of them."""
+    """Everything that could be pushed now: weather alerts, then village alerts, then the VIX and breaking stories unless it is
+    quiet (the two kinds of alert go through quiet hours). The caps, dedupe and state in run_push apply to all of them."""
     return [
         *weather_alerts(weather, reg, sent, now),
         *village_alerts(feed, reg, sent, now, alert_ids),
-        *([] if quiet else breaking(feed, reg, sent, now)),
+        *([] if quiet else [*vix_alert(vix, reg, sent, now), *breaking(feed, reg, sent, now)]),
     ]
 
 
@@ -392,9 +417,11 @@ def run_push(
     config: Config | None = None,
     sender: Callable[..., int] = webpush.send,
     weather: dict[str, Any] | None = None,
+    vix: dict[str, Any] | None = None,
 ) -> str:
     """Send what qualifies. Returns a short status for the run's result: off, quiet, none, sent:N, expired or failed.
-    `alert_ids` are the feed items that came from the village alert feeds; `weather` is the run's weather document."""
+    `alert_ids` are the feed items that came from the village alert feeds; `weather` is the run's weather document; `vix` is the
+    latest ^VIX quote (the markets-only run)."""
     now = now or datetime.now(UTC)
     config = config or load_config()
     if config is None:
@@ -433,11 +460,11 @@ def run_push(
             logger.exception("could not save the push state; the active weather alerts may be pushed")
     day = local_day(now, reg)
     room = max(min(PER_RUN, PER_DAY - state["days"].get(day, 0)), 0)
-    wanted = candidates(feed, reg, state["sent"], now, alert_ids, quiet, weather)
-    others = [n for n in wanted if n.kind != "weather"]
-    # Weather is exempt from the daily cap, but one slot a run stays free for the rest when there is any, so a storm's string of
-    # alerts cannot starve a breaking story or a village alert for hours.
-    urgent_first = [n for n in wanted if n.kind == "weather"][: PER_RUN - 1 if others and room else PER_RUN]
+    wanted = candidates(feed, reg, state["sent"], now, alert_ids, quiet, weather, vix)
+    others = [n for n in wanted if n.kind not in UNCAPPED]
+    # Weather and the VIX are exempt from the daily cap, but one slot a run stays free for the rest when there is any, so a
+    # storm's string of alerts cannot starve a breaking story or a village alert for hours.
+    urgent_first = [n for n in wanted if n.kind in UNCAPPED][: PER_RUN - 1 if others and room else PER_RUN]
     rest = others[: max(min(room, PER_RUN - len(urgent_first)), 0)]
     todo = [*urgent_first, *rest]
     status = "quiet" if quiet else "none"
@@ -457,7 +484,7 @@ def run_push(
         state["sent"][note.id] = now.isoformat(timespec="seconds")
         if note.group:
             state["sent"][note.group] = now.isoformat(timespec="seconds")
-        if note.kind != "weather":
+        if note.kind not in UNCAPPED:
             state["days"][day] = state["days"].get(day, 0) + 1
         count += 1
         status = f"sent:{count}"

@@ -145,6 +145,12 @@ def _fetch_history(symbol: str, get: Any) -> list[float]:
     return values
 
 
+def fetch_vix(*, getter: Any = None, now: datetime | None = None) -> dict[str, Any]:
+    """The latest ^VIX quote (`ok: false` if it could not be read). One request; never raises."""
+    get = getter or (lambda url: fetch(url, accept=JSON_ACCEPT, deadline_seconds=DEADLINE_SECONDS, user_agent=USER_AGENT))
+    return _fetch_quote(premarket.VIX, now or datetime.now(UTC), get)
+
+
 def build_markets(tickers: list[str] | None = None, *, getter: Any = None, now: datetime | None = None) -> dict[str, Any]:
     """The markets document: {"generated", "indexes": [...], "tickers": [...], "premarket": {...} | None}; each watchlist quote
     also carries a 3-month daily `history`, and `premarket` is the read from futures, VIX and the 10-year yield on a US trading

@@ -1076,6 +1076,9 @@ function PushSection({ prefs, onChange }: { prefs: PushPrefs; onChange: (next: P
             <li><label>Weather alerts
               <input type="checkbox" checked={prefs.weather} onChange={(e) => onChange({ ...prefs, weather: e.currentTarget.checked })} />
             </label></li>
+            <li><label>VIX at 30 or above
+              <input type="checkbox" checked={prefs.vix} onChange={(e) => onChange({ ...prefs, vix: e.currentTarget.checked })} />
+            </label></li>
             <li><label>Village alerts
               <input type="checkbox" checked={prefs.alerts} onChange={(e) => onChange({ ...prefs, alerts: e.currentTarget.checked })} />
             </label></li>
@@ -1087,7 +1090,7 @@ function PushSection({ prefs, onChange }: { prefs: PushPrefs; onChange: (next: P
             </label></li>
           </ul>
           <p class="note">Village alerts come from your village's own alert feed and are sent even during quiet hours.</p>
-          {prefs.topics.length === 0 && <p class="note">No news topics are chosen, so only {[prefs.weather && 'weather alerts', prefs.alerts && 'village alerts'].filter(Boolean).join(' and ') || 'nothing'} will be sent.</p>}
+          {prefs.topics.length === 0 && <p class="note">No news topics are chosen, so only {[prefs.weather && 'weather alerts', prefs.vix && 'VIX alerts', prefs.alerts && 'village alerts'].filter(Boolean).join(' and ') || 'nothing'} will be sent.</p>}
         </>
       )}
       {state === 'enabled' && (
