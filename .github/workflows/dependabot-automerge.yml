@@ -21,23 +21,52 @@ jobs:
     runs-on: ubuntu-24.04  # pinned; ubuntu-latest moves to 26 on 2026-10-19
     timeout-minutes: 5
     steps:
-      # Patch and minor bumps only (0.x: patch only). The update type comes from the PR title; a major bump,
-      # a grouped update or a SHA-to-SHA bump does not match, so it waits for a human.
+      # Patch and minor bumps only (0.x: patch only). A single-package PR is judged by its title. A grouped PR
+      # ("bump the x group with N updates") is judged by the "Updates `pkg` from A to B" lines in its body: every one of
+      # the N must be a patch/minor bump, otherwise it waits for a human. A major bump, a SHA-to-SHA bump, or a body
+      # that lists fewer updates than the title says does not match. Lines inside <details> (release notes) are ignored.
       - run: |
-          # "build(deps): bump x from 1.2.3 to 1.4.0": semver only. A SHA, a group title or anything else does not match.
-          title="${TITLE#*: }"  # drop the "build(deps-dev): " prefix
           re='^[Bb]ump [^ ]+ from v?([0-9]+)\.([0-9]+)(\.[0-9]+)?[^ ]* to v?([0-9]+)\.([0-9]+)'
-          if [[ "$title" =~ $re ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[4]}" ] \
-            && { [ "${BASH_REMATCH[1]}" != 0 ] || { [ "${BASH_REMATCH[2]}" != 0 ] && [ "${BASH_REMATCH[2]}" = "${BASH_REMATCH[5]}" ]; }; }; then
+          # ok "bump x from 1.2.3 to 1.4.0": succeeds for a same-major bump (0.x: same minor).
+          ok() {
+            [[ "$1" =~ $re ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[4]}" ] \
+              && { [ "${BASH_REMATCH[1]}" != 0 ] || { [ "${BASH_REMATCH[2]}" != 0 ] && [ "${BASH_REMATCH[2]}" = "${BASH_REMATCH[5]}" ]; }; }
+          }
+          title="${TITLE#*: }"  # drop the "build(deps-dev): " prefix
+          merge=false
+          if [[ "$title" =~ ^[Bb]ump\ the\ [^\ ]+\ group(\ (across|in)\ .+)?\ with\ ([0-9]+)\ updates?$ ]]; then
+            want="${BASH_REMATCH[3]}"
+            got=0 bad=0 depth=0
+            while IFS= read -r line; do
+              line="${line%$'\r'}"
+              # Release notes and changelogs sit inside <details>; only the lines outside them are Dependabot'"'"'s own.
+              case "$line" in
+                "<details>"*) depth=$((depth + 1)); continue ;;
+                "</details>"*) [ "$depth" -gt 0 ] && depth=$((depth - 1)); continue ;;
+              esac
+              [ "$depth" -eq 0 ] || continue
+              if [[ "$line" =~ ^Updates\ \`([^\`]+)\`\ from\ ([^\ ]+)\ to\ ([^\ ]+)$ ]]; then
+                got=$((got + 1))
+                ok "bump ${BASH_REMATCH[1]} from ${BASH_REMATCH[2]} to ${BASH_REMATCH[3]}" || bad=$((bad + 1))
+              fi
+            done <<<"$BODY"
+            echo "Group PR: title says $want updates, body lists $got, $bad not patch/minor."
+            [ "$got" -eq 0 ] && echo "::warning::group PR lists no 'Updates ... from ... to ...' lines; has Dependabot changed its body format?"
+            [ "$got" -eq "$want" ] && [ "$bad" -eq 0 ] && merge=true
+          elif ok "$title"; then
+            merge=true
+          fi
+          if $merge; then
             gh pr merge --auto --squash "$PR" --repo "$REPO"
           else
-            echo "Not a patch/minor bump (0.x allows patch only, 0.0.x none); leaving it for manual review."
+            echo "Not an all patch/minor update (0.x allows patch only, 0.0.x none); leaving it for manual review."
           fi
         env:
           GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
 
   # Any merge into main (Dependabot's or ours) leaves open Dependabot PRs behind it, and branch protection wants
   # them up to date. Dependabot rebases its own PRs, which also starts their checks; `gh pr update-branch` would make it
