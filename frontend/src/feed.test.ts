@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory } from './feed';
+import { CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories } from './feed';
 import type { Feed, Item } from './types';
 import type { Story } from './feed';
 
@@ -604,5 +604,75 @@ describe('story outlets', () => {
     const story = stories(feed, 'us')[0];
     expect(story?.sources).toBe(5);
     expect(story?.outlets).toEqual(['NPR']);
+  });
+});
+
+describe('For you shows each story once', () => {
+  const at = '2026-12-07T12:00:00+00:00';
+  const story = (id: string, topic: Story['item']['topic'], source: string, title: string): Story => (
+    { item: { id, topic, source, title, url: `https://example.com/${id}`, published: at, summary: '' }, cluster: undefined, sources: 1 }
+  );
+  const top = story('top', 'business', 'A', 'SpaceX and Tesla terminate merger talks after valuation clash');
+
+  it('leaves out a retelling of the top story or of an earlier story, whatever its topic', () => {
+    const list = [
+      story('again', 'us', 'B', 'Tesla, SpaceX call off merger discussions, regulatory filing says'),
+      story('cta', 'us', 'B', 'CTA Purple Line trains suspended through Evanston due to emergency track work'),
+      story('cta2', 'us', 'C', 'CTA Purple Line suspended between Howard and Linden Monday morning'),
+      story('other', 'tech', 'D', 'Musk says SpaceX shares could reach Trump Accounts within a week'),
+    ];
+    expect(sections(list, top).flatMap((g) => [g.lead, ...g.more]).map((s) => s.item.id)).toEqual(['cta', 'other']);
+  });
+
+  it('does not repeat a briefing story in the sections', () => {
+    const list = [story('one', 'us', 'A', 'Senator will not seek another term')];
+    const seen = seenStories();
+    expect(briefing(list, new Date(at), 5, seen)).toHaveLength(1);
+    expect(sections(list, undefined, [], [], seen)).toEqual([]);
+  });
+
+  it('prefers outlets the section does not have yet', () => {
+    const list = [
+      story('a1', 'india', 'A', 'Alpha budget passes'),
+      story('a2', 'india', 'A', 'Bravo dam opens'),
+      story('a3', 'india', 'A', 'Charlie court rules'),
+      story('b1', 'india', 'B', 'Delta rail strike'),
+      story('c1', 'india', 'C', 'Echo monsoon forecast'),
+    ];
+    const [g] = sections(list, undefined);
+    expect([g?.lead, ...(g?.more ?? [])].map((s) => s?.item.id)).toEqual(['a1', 'b1', 'c1']);
+    expect(g?.total).toBe(5);
+  });
+
+  it('remembers every outlet headline of a clustered story', () => {
+    const cluster = { id: 'k', lead: 'top', items: ['top', 'm'], sources: 2, title: top.item.title, topic: 'business' as const, published: at };
+    const member = { ...story('m', 'business', 'E', 'Musk ends effort to combine carmaker with rocket firm').item, cluster: 'k' };
+    const seen = seenStories({ generated: at, items: [member], clusters: [cluster] });
+    seen.add({ ...top, cluster });
+    expect(seen.has(story('x', 'us', 'F', 'Why Musk will not combine his carmaker and rocket company'))).toBe(true);
+  });
+
+  it('keeps unrelated stories that share only a stock phrase', () => {
+    const seen = seenStories();
+    seen.add(story('t', 'us', 'A', 'Supreme Court rules on Texas voting map'));
+    expect(seen.has(story('o', 'us', 'B', 'Supreme Court rules for Ohio nurse in overtime case'))).toBe(false);
+  });
+
+  it('checks every outlet headline of a clustered candidate', () => {
+    const cluster = { id: 'k', lead: 'c', items: ['c', 'm'], sources: 2, title: 'x', topic: 'us' as const, published: at };
+    const member = { ...story('m', 'us', 'E', 'CTA Purple Line suspended in Evanston').item, cluster: 'k' };
+    const seen = seenStories({ generated: at, items: [member], clusters: [cluster] });
+    seen.add(story('a', 'us', 'A', 'CTA Purple Line trains suspended through Evanston'));
+    expect(seen.has({ ...story('c', 'us', 'B', 'Commuters scramble this morning'), cluster })).toBe(true);
+  });
+
+  it('lists the stories after the lead newest first', () => {
+    const when = (s: Story, hour: string): Story => ({ ...s, item: { ...s.item, published: `2026-12-07T${hour}:00:00+00:00` } });
+    const list = [
+      when(story('a1', 'india', 'A', 'Alpha budget passes'), '12'),
+      when(story('a2', 'india', 'A', 'Bravo dam opens'), '11'),
+      when(story('b1', 'india', 'B', 'Delta rail strike'), '09'),
+    ];
+    expect(sections(list, undefined)[0]?.more.map((s) => s.item.id)).toEqual(['a2', 'b1']);
   });
 });
