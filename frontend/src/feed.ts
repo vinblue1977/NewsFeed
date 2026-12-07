@@ -232,17 +232,74 @@ export function topStory(list: Story[], now: Date): Story | undefined {
   return [...recentOnly(list, now)].sort((a, b) => b.sources - a.sources || b.item.published.localeCompare(a.item.published))[0];
 }
 
+const SAME_SHARED = 3;  // headlines about one thing share this many distinctive words...
+const SAME_CONTAINED = 0.33;  // ...making up at least this share of the shorter one
+const STOPWORDS = new Set(('a an and are as at be been but by can could did do does for from had has have he her his how i if in into is it its '
+  + 'may more new not of on one or our out over says say said she so than that the their them then there these they this '
+  + 'to up us was we were what when where which who why will with would you your after about amid just now also latest '
+  + 'live update updates watch video photos report reports').split(' '));
+
+const SAME_OWN = 2;  // ...at least this many of them not stock news words, so "Supreme Court rules" alone is no match
+const STOCK = new Set('supreme court rule judge president donald trump biden white house senate congress police man woman dead death kill shooting chicago year first'.split(' '));
+
+/** The distinctive words of a headline (the same rule as the ingest's clustering). */
+function words(title: string): Set<string> {
+  const out = new Set<string>();
+  for (let w of title.toLowerCase().replace(/’/g, "'").replace(/'s\b/g, '').match(/[a-z0-9]+/g) ?? []) {
+    if (STOPWORDS.has(w)) continue;
+    if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) w = w.slice(0, -1);
+    if (w.length >= 3 || /^\d+$/.test(w)) out.add(w);
+  }
+  return out;
+}
+
+/** What is already on For you, so one story is shown once. Looser than the ingest's clustering on purpose: a wrong match only
+ * leaves a story to its topic tab, while a miss repeats it on the page. */
+export interface Seen {
+  has(s: Story): boolean;
+  add(s: Story): void;
+}
+
+/** An empty `Seen`. With `feed`, adding a clustered story remembers every outlet's headline for it, not just the lead's. */
+export function seenStories(feed?: Feed): Seen {
+  const ids = new Set<string>();
+  const headlines: Set<string>[] = [];
+  const headlinesOf = (s: Story) => {
+    const others = s.cluster ? (feed?.items.filter((i) => i.cluster === s.cluster?.id) ?? []) : [];
+    return [s.item, ...others].map((i) => words(i.title));
+  };
+  const alike = (a: Set<string>, b: Set<string>) => {
+    const shared = [...a].filter((w) => b.has(w));
+    return shared.length >= SAME_SHARED && shared.length >= SAME_CONTAINED * Math.min(a.size, b.size) && shared.filter((w) => !STOCK.has(w)).length >= SAME_OWN;
+  };
+  return {
+    has(s) {
+      return ids.has(s.item.id) || headlinesOf(s).some((a) => headlines.some((b) => alike(a, b)));
+    },
+    add(s) {
+      ids.add(s.item.id);
+      headlines.push(...headlinesOf(s));
+    },
+  };
+}
+
 /** The daily briefing: up to `size` stories from the last day. The best covered story of each topic is chosen first (so it is
- *  not all one topic), then the best of what is left; the result is listed best covered first (most sources, ties newest). */
-export function briefing(list: Story[], now: Date, size = 5): Story[] {
+ *  not all one topic), then the best of what is left; the result is listed best covered first (most sources, ties newest).
+ *  A story like one already in `seen` is passed over, and the chosen ones are added to it. */
+export function briefing(list: Story[], now: Date, size = 5, seen: Seen = seenStories()): Story[] {
   const best = (a: Story, b: Story) => b.sources - a.sources || b.item.published.localeCompare(a.item.published);
   const ranked = [...recentOnly(list, now)].sort(best);
-  const firsts = new Map<Topic, Story>();
-  for (const s of ranked) if (!firsts.has(s.item.topic)) firsts.set(s.item.topic, s);
-  const picked = [...firsts.values()].sort(best).slice(0, size);
-  const taken = new Set(picked);
-  const rest = ranked.filter((s) => !taken.has(s));
-  return [...picked, ...rest].slice(0, size).sort(best);
+  const picked: Story[] = [];
+  const topics = new Set<Topic>();
+  for (const onePerTopic of [true, false]) {
+    for (const s of ranked) {
+      if (picked.length >= size || (onePerTopic && topics.has(s.item.topic)) || seen.has(s)) continue;
+      picked.push(s);
+      topics.add(s.item.topic);
+      seen.add(s);
+    }
+  }
+  return picked.sort(best);
 }
 
 /** The other articles in the lead story's cluster ("Full coverage"), best three, one per source. */
@@ -320,19 +377,39 @@ export interface Section {
   total: number;  // stories in the topic, so "See all" can say how many
 }
 
+/** Up to PER_SECTION stories of `here` unlike anything in `seen`: the newest with a picture (else the newest) first, then the
+ * newest from outlets the section does not have yet, then the newest of the rest. After the first, they are listed newest first. */
+function pickDistinct(here: Story[], seen: Seen): Story[] {
+  const picked: Story[] = [];
+  const outlets = new Set<string>();
+  const pictured = here.filter((s) => imageSrc(s.item));
+  for (const [from, newOutlet] of [[pictured, true], [here, true], [here, false]] as const) {
+    for (const s of from) {
+      if (picked.length >= (from === pictured ? 1 : PER_SECTION) || (newOutlet && outlets.has(s.item.source)) || seen.has(s)) continue;
+      picked.push(s);
+      outlets.add(s.item.source);
+      seen.add(s);
+    }
+  }
+  const [lead, ...more] = picked;
+  return lead ? [lead, ...more.sort((a, b) => b.item.published.localeCompare(a.item.published))] : [];  // the "new" divider needs newest first
+}
+
 /** For You, grouped by topic: in each, a lead (the newest story that has a picture, else the newest) and the next few.
- * `list` is newest first; the story shown as the top story is left out so it does not appear twice. `hidden` section keys are
- * left out and `order` (section keys) sets the order; the defaults are all shown in SECTION_TOPICS order. */
-export function sections(list: Story[], top: Story | undefined, hidden: string[] = [], order: string[] = []): Section[] {
+ * `list` is newest first. A story like the top story, one in `seen` (the briefing) or one in an earlier section is left out,
+ * so nothing appears twice. `hidden` section keys are left out and `order` (section keys) sets the order; the defaults are all
+ * shown in SECTION_TOPICS order. */
+export function sections(list: Story[], top: Story | undefined, hidden: string[] = [], order: string[] = [], seen: Seen = seenStories()): Section[] {
+  if (top) seen.add(top);
   const rest = withoutTop(list, top);
   const defs = orderedKeys(order).flatMap((k) => SECTION_TOPICS.filter((d) => d.key === k && !hidden.includes(k)));
   const shown = new Set(defs.map((d) => d.key));
   return defs.flatMap(({ key, topic, color, label, sub, except, exceptBy, route }) => {
     const leftOut = except !== undefined && (exceptBy === undefined || shown.has(exceptBy));  // its sub-topic has a section of its own on screen
     const here = rest.filter((s) => s.item.topic === topic && (sub === undefined || s.item.subtopic === sub) && !(leftOut && s.item.subtopic === except));
-    const lead = here.find((s) => imageSrc(s.item)) ?? here[0];
+    const [lead, ...more] = pickDistinct(here, seen);
     if (!lead) return [];
-    return [{ key, topic, route, label: label ?? topicLabel(topic), color, lead, more: here.filter((s) => s !== lead).slice(0, PER_SECTION - 1), total: here.length }];
+    return [{ key, topic, route, label: label ?? topicLabel(topic), color, lead, more, total: here.length }];
   });
 }
 

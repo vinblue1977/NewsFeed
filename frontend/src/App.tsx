@@ -10,7 +10,7 @@ import { teamTheme, THEME_VARS, themeVars } from './theme';
 import { followGroups, followLabel, keywordKey, MAX_FOLLOWS, parseFollow, toggleFollow, topicKey } from './follow';
 import { needAttention, sourceHealth } from './health';
 import { externalAttrs, isStandalone, linkAttrs } from './links';
-import { badgeColor, BREAKING_STEP_MS, briefing, byBreaking, coverage, discovery, FILM_ORDER, imageSrc, inOrder, initial, isStale, itemLink, parseRoute, safeUrl, sections, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, timeAgo, TOPICS, topicLabel, topStory } from './feed';
+import { badgeColor, BREAKING_STEP_MS, briefing, byBreaking, coverage, discovery, FILM_ORDER, imageSrc, inOrder, initial, isStale, itemLink, parseRoute, safeUrl, sections, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, seenStories, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, timeAgo, TOPICS, topicLabel, topStory } from './feed';
 import { dayKey, loadRead, markRead } from './briefing';
 import { dividerAt, dividerLabel, loadLastVisit, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
 import type { Route, Section, Story } from './feed';
@@ -1545,11 +1545,17 @@ export function App() {
     document.addEventListener('visibilitychange', onChange);
     return () => { document.removeEventListener('visibilitychange', onChange); };
   }, []);
-  const brief = useMemo(() => (topic === 'all' ? briefing(list.filter((s) => s.item.id !== lead?.item.id), now) : []), [list, lead, now, topic]);
+  // The briefing and the sections share one memory of what is on screen, so a story shows once in them (Following is the user's own pick and may repeat one).
+  const { brief, grouped } = useMemo(() => {
+    if (topic !== 'all') return { brief: [], grouped: [] };
+    const seen = seenStories(feed);
+    if (lead) seen.add(lead);
+    const brief = briefing(list, now, 5, seen);
+    return { brief, grouped: sections(list, lead, settings.hiddenSections, settings.sectionOrder, seen) };
+  }, [feed, list, lead, now, topic, settings.hiddenSections, settings.sectionOrder]);
   const politics = useMemo(() => (topic === 'us' ? list.filter((s) => s.item.subtopic === 'politics') : []), [list, topic]);  // the US tab's strip
   const inStrip = new Set(politics.slice(0, STRIP_ROWS).map((s) => s.item.id));  // shown in the strip, so not again in the list above it
   const rest = list.filter((s) => s.item.id !== lead?.item.id && !inStrip.has(s.item.id));
-  const grouped = useMemo(() => (topic === 'all' ? sections(list, lead, settings.hiddenSections, settings.sectionOrder) : []), [list, lead, topic, settings.hiddenSections, settings.sectionOrder]);
   const dividerAtShown = since === undefined ? -1 : dividerAt(rest.slice(0, shown), since);  // flat list of a topic tab, newest first
   const hasLocal = feed?.items.some((i) => i.topic === 'local') ?? false;  // For You has neither local nor sports stories:
   const hasSports = feed?.items.some((i) => i.topic === 'sports') ?? false;  // point to their tabs when that is all there is
