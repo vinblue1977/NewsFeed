@@ -2,11 +2,19 @@ from typing import Any
 
 import pytest
 
-from ingest.cluster import cluster_items, soft_lead, tokens
+from ingest.cluster import cluster_items, is_video, soft_lead, tokens
 
 
-def mk(id: str, title: str, source: str, published: str, summary: str = "", topic: str = "us") -> dict[str, Any]:  # noqa: A002
-    return {"id": id, "title": title, "source": source, "published": published, "summary": summary, "topic": topic}
+def mk(  # noqa: PLR0913
+    id: str,  # noqa: A002
+    title: str,
+    source: str,
+    published: str,
+    summary: str = "",
+    topic: str = "us",
+    url: str = "https://example.com/story",
+) -> dict[str, Any]:
+    return {"id": id, "title": title, "source": source, "published": published, "summary": summary, "topic": topic, "url": url}
 
 
 T = "2026-11-13T{}:00:00+00:00"
@@ -208,3 +216,57 @@ def test_a_soft_headline_leads_only_when_there_is_nothing_else() -> None:
 )
 def test_soft_lead(title: str, published: str, soft: bool) -> None:
     assert soft_lead({"title": title, "published": published}) is soft
+
+
+def test_a_video_joins_its_article_story_on_a_looser_match_and_does_not_lead_it() -> None:
+    items = [
+        mk(
+            "v",
+            "Two men shot inside Elgin medical office building",
+            "CBS",
+            T.format("12"),
+            "x" * 100,
+            url="https://cbs.example/video/two-men-shot",
+        ),
+        mk("a", "2 shot, 1 other injured in incident at medical office building in Elgin, Illinois", "ABC", T.format("11")),
+        mk("w", "WATCH: Nicky Hilton's lobster salad comment sparks online etiquette debate", "ABC", T.format("10"), "x" * 100),
+        mk("b", "Nicky Hilton apologizes for 'insensitive' comments about nanny's $54 lobster salad", "NBC", T.format("09")),
+    ]
+    clusters = cluster_items(items)
+    assert sorted(sorted(c["items"]) for c in clusters) == [["a", "v"], ["b", "w"]]
+    assert {c["lead"] for c in clusters} == {"a", "b"}  # the articles lead, even with a shorter summary
+
+
+def test_the_looser_match_is_only_for_videos_and_a_video_does_not_bridge_two_stories() -> None:
+    articles = [
+        mk("a", "Two men shot inside Elgin medical office building", "CBS", T.format("12")),
+        mk("b", "2 shot, 1 other injured in incident at medical office building in Elgin, Illinois", "ABC", T.format("11")),
+    ]
+    assert len(cluster_items(articles)) == 2
+    video = (
+        "WATCH: Explaining the government funding fight behind closed doors as a looming shutdown nears for millions of workers"
+    )
+    items = [
+        mk("s", "Senate passes government funding bill as looming shutdown nears", "BBC", T.format("12")),
+        mk("v", video, "ABC", T.format("11")),
+        mk("h", "House Republicans fight behind closed doors over government funding plan details", "NPR", T.format("10")),
+    ]
+    clusters = cluster_items(items)
+    # The video joins the Senate story loosely; the House story matches the video loosely too, but only an article-to-article
+    # match could join it to the Senate story, and there is none.
+    assert sorted(c["items"] for c in clusters) == [["h"], ["s", "v"]]
+
+
+@pytest.mark.parametrize(
+    ("title", "url", "video"),
+    [
+        ("WATCH: Fire departments warn of battery dangers", "https://abcnews.com/video/138819538/", True),
+        ("Watch: BBC inside court", "https://www.bbc.co.uk/news/videos/ck7v2yj681qdo", True),
+        ("Kyiv car bomb attack scene", "https://www.bbc.co.uk/news/videos/cqp86rd69d7ko", True),
+        ("Watchdog fines bank", "https://example.com/news/watchdog", False),
+        ("Senate votes", "https://example.com/news/senate-votes", False),
+    ],
+)
+def test_is_video(title: str, url: str, video: bool) -> None:
+    assert is_video({"title": title, "url": url}) is video
+    assert soft_lead({"title": title, "url": url, "published": "2026-12-11T00:00:00+00:00"}) is video

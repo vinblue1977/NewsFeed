@@ -12,7 +12,7 @@ from ingest import handler as handler_module
 from ingest import pipeline
 from ingest.config import earnings_name, watch_name
 from ingest.feeds import FeedError
-from ingest.pipeline import collect, headline_like, local_sources
+from ingest.pipeline import carry_over, collect, headline_like, local_sources
 from ingest.sources import Source
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
@@ -768,8 +768,13 @@ def test_previous_state_reads_the_last_feed_and_fails_soft(monkeypatch: pytest.M
         def get_object(self, **kw: Any) -> None:
             raise OSError("no such key")
 
-    assert handler_module.previous_state(Reader()) == ({"a": "c1"}, {}, {"b": 1})
-    assert handler_module.previous_state(Broken()) == ({}, {}, {})
+    assert handler_module.previous_state(Reader()) == (
+        {"a": "c1"},
+        {},
+        {"b": 1},
+        [{"id": "a", "cluster": "c1"}, {"id": "b", "nopic": 1}],
+    )
+    assert handler_module.previous_state(Broken()) == ({}, {}, {}, [])
 
 
 def test_a_clustering_failure_still_writes_the_feed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1511,3 +1516,66 @@ def test_collect_blocks_promotional_posts() -> None:
     items, status = collect([src("a", "a")], now=NOW, fetcher=docs.__getitem__)
     assert [i["title"] for i in items] == ["Fed holds rates steady"]
     assert status["a"]["blocked"] == 2
+
+
+def test_a_story_listed_at_its_old_and_new_url_is_shown_once() -> None:
+    guid = '<guid isPermaLink="false">fe28c2d2-f56e-11f1-9f9b-f19a15fa189a</guid>'
+    feed = (
+        '<rss version="2.0"><channel>'
+        f"<item><title>Iran declares new public holiday</title><link>https://www.france24.com/en/middle-east/x-new</link>{guid}"
+        "<pubDate>Fri, 13 Nov 2026 11:00:00 GMT</pubDate></item>"
+        f"<item><title>Iran declares fresh public holiday</title><link>https://www.france24.com/en/live-news/x-old</link>{guid}"
+        "<pubDate>Fri, 13 Nov 2026 10:00:00 GMT</pubDate></item>"
+        "</channel></rss>"
+    ).encode()
+    items, status = collect([Source("f24", "France 24", "https://f24.example/rss", "world")], now=NOW, fetcher=lambda url: feed)
+    assert [i["url"] for i in items] == ["https://www.france24.com/en/middle-east/x-new"]  # the newest version
+    assert status["f24"]["duplicates"] == 1
+
+
+def _story(n: int, source_id: str = "abc-us", hours: float = 1, **kw: Any) -> dict[str, Any]:
+    return {
+        "id": f"id{n}",
+        "title": f"Story number {n}",
+        "url": f"https://abcnews.example/story-{n}",
+        "summary": "",
+        "published": (NOW - timedelta(hours=hours)).isoformat(),
+        "source": "ABC News",
+        "source_id": source_id,
+        "topic": "us",
+        **kw,
+    }
+
+
+def test_a_story_its_source_stops_listing_stays_until_the_grace_runs_out() -> None:
+    """Regression: ABC News lists 25 stories and rotates which older ones make the cut, so a story present one run was gone
+    the next and back the run after."""
+    ok = {"abc-us": {"ok": True}, "down": {"ok": False}}
+    previous = [
+        _story(1, cluster="c1", img="x.jpg", imgAt="t", nopic=1, full=True),  # still listed this run
+        _story(2, cluster="c2", img="y.jpg", imgAt="t", full=True),  # rotated out of the list: kept, minus derived fields
+        _story(3, hours=80),  # past MAX_AGE
+        _story(4, unlisted=(NOW - pipeline.UNLISTED_GRACE - timedelta(minutes=1)).isoformat()),  # missed too long
+        _story(5, unlisted=(NOW - timedelta(hours=1)).isoformat()),  # missed an hour ago: its mark is kept
+        _story(6, source_id="down"),  # its source failed: not "unlisted", just not fetched (the run keeps what it has)
+        _story(7, topic="local", source_id="local-0"),
+        {**_story(8), "title": "Deals: 20% off headphones"},  # filtered out today
+        {**_story(9), "url": "https://abcnews.example/story-1/"},  # same story under the listed one's URL
+        {**_story(10), "published": "not a date"},
+        {**_story(11), "published": "2026-11-13T11:00:00"},  # no zone
+        "junk",
+        {"id": "x"},
+    ]
+    items = [_story(1), _story(0, hours=0.5)]
+    assert carry_over(items, ok, previous, now=NOW) == 2
+    assert [i["id"] for i in items] == ["id0", "id1", "id2", "id5"]
+    assert items[2] == {**_story(2), "unlisted": NOW.isoformat(timespec="seconds")}
+    assert items[3]["unlisted"] == (NOW - timedelta(hours=1)).isoformat(timespec="seconds")
+    assert "unlisted" not in items[1]
+
+
+def test_carry_over_respects_the_per_source_cap() -> None:
+    items = [_story(n) for n in range(pipeline.MAX_PER_SOURCE - 1)]
+    previous = [_story(100), _story(101)]
+    assert carry_over(items, {"abc-us": {"ok": True}}, previous, now=NOW) == 1
+    assert len(items) == pipeline.MAX_PER_SOURCE

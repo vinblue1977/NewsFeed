@@ -17,6 +17,11 @@ MAX_AGE = timedelta(hours=72)
 MAX_AGE_LOCAL = timedelta(days=7)  # a suburb has few stories a day, so Local keeps a week (its Earlier section shows them)
 MAX_FUTURE = timedelta(hours=12)  # a small clock or timezone slip is clamped; more than this is bogus and dropped
 MAX_PER_SOURCE = 40
+# A story a source stops listing is kept this long (while it is younger than MAX_AGE). Many feeds list only their last 20-25
+# stories, and which older ones make the cut changes from one fetch to the next (ABC News rotates its list, France 24
+# re-dates segments to the top): without this, such a story dropped out of one feed and came back in the next.
+UNLISTED_GRACE = timedelta(hours=3)
+_DERIVED = ("cluster", "full", "img", "imgAt", "nopic")  # worked out again each run, never carried over
 WORKERS = 8
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})  # a busy or rate-limiting server: worth one more try
 RETRY_PAUSE_SECONDS = (1.0, 3.0)  # random, so the retried searches do not all land together again
@@ -203,6 +208,7 @@ def collect(
     politics = re.compile(POLITICS_RE, re.IGNORECASE)
     items: dict[str, dict[str, Any]] = {}
     by_headline: dict[tuple[str, str], dict[str, Any]] = {}
+    by_id: dict[str, dict[str, Any]] = {}
     moved: set[str] = set()  # ids of stories given a corrected topic: a duplicate must not tag them for the old section
     status: dict[str, dict[str, Any]] = {}
     for source, parsed, error in results:
@@ -248,7 +254,8 @@ def collect(
                 item["subtopic"] = "politics"  # a politics story from a general US feed still lands in the politics sections
             key = _dedupe_key(item["url"])
             same_headline = (item["source"].lower(), item["title"].lower())  # a direct feed and Google News carry one story
-            seen = items.get(key) or by_headline.get(same_headline)
+            # The same id under another URL: a publisher that lists a story twice, once at its old address (feeds.story_key).
+            seen = items.get(key) or by_headline.get(same_headline) or by_id.get(item["id"])
             if seen is not None:
                 if item.get("subtopic") and not seen.get("subtopic") and seen["id"] not in moved:
                     seen["subtopic"] = item["subtopic"]  # first seen in a general feed: it still gets the sub-topic tag
@@ -260,6 +267,7 @@ def collect(
                 item["_alert"] = True  # private: build_feed takes it off again before anything is written
             items[key] = item
             by_headline[same_headline] = item
+            by_id[item["id"]] = item
             kept += 1
         status[source.id] = {
             # A local feed is named only when it produced stories: that name already shows on them. A silent local feed's host
@@ -273,3 +281,51 @@ def collect(
             **({"error": error} if error else {}),
         }
     return sorted(items.values(), key=lambda i: i["published"], reverse=True), status
+
+
+def carry_over(
+    items: list[dict[str, Any]],
+    status: dict[str, dict[str, Any]],
+    previous: Iterable[Any],
+    now: datetime | None = None,
+) -> int:
+    """Add to `items` (newest first) the stories of the feed written last time that their source, fetched fine this run, no
+    longer lists, for UNLISTED_GRACE after it first missed them (`unlisted`), within MAX_AGE and MAX_PER_SOURCE, and only
+    if they still pass the filters. Local stories are not carried over (each run re-checks them against the nearby places).
+    A story listed again loses its `unlisted` mark. Returns how many were added."""
+    now = now or datetime.now(UTC)
+    fetched = {sid for sid, s in status.items() if s.get("ok")}
+    ids = {i["id"] for i in items}
+    keys = {_dedupe_key(i["url"]) for i in items}
+    headlines = {(i["source"].lower(), i["title"].lower()) for i in items}
+    per_source: dict[str, int] = {}
+    for i in items:
+        per_source[i["source_id"]] = per_source.get(i["source_id"], 0) + 1
+    fields = ("id", "title", "url", "summary", "published", "source", "source_id", "topic")
+    added = 0
+    for old in previous:
+        if not isinstance(old, dict) or not all(isinstance(old.get(f), str) for f in fields):
+            continue
+        if old["topic"] == "local" or old["source_id"] not in fetched or per_source.get(old["source_id"], 0) >= MAX_PER_SOURCE:
+            continue
+        if old["id"] in ids or _dedupe_key(old["url"]) in keys or (old["source"].lower(), old["title"].lower()) in headlines:
+            continue
+        try:
+            published = datetime.fromisoformat(old["published"])
+            unlisted = datetime.fromisoformat(old["unlisted"]) if isinstance(old.get("unlisted"), str) else now
+        except ValueError:
+            continue
+        if published.tzinfo is None or unlisted.tzinfo is None:
+            continue
+        if now - published > MAX_AGE or now - unlisted > UNLISTED_GRACE or block_reason(old):
+            continue
+        item = {k: v for k, v in old.items() if k not in _DERIVED}
+        item["unlisted"] = unlisted.isoformat(timespec="seconds")
+        items.append(item)
+        ids.add(item["id"])
+        keys.add(_dedupe_key(item["url"]))
+        headlines.add((item["source"].lower(), item["title"].lower()))
+        per_source[item["source_id"]] = per_source.get(item["source_id"], 0) + 1
+        added += 1
+    items.sort(key=lambda i: i["published"], reverse=True)
+    return added

@@ -89,7 +89,7 @@ def _look(get: Callable[[str], bytes], item: dict[str, Any], local: bool) -> str
 
 def add_page_pictures(
     items: list[dict[str, Any]],
-    known: Mapping[str, str] | None = None,
+    known: Collection[str] | None = None,
     getter: Callable[[str], bytes] | None = None,
     now: datetime | None = None,
     misses: Mapping[str, int] | None = None,

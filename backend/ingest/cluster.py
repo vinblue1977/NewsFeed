@@ -8,7 +8,10 @@ Cluster ids are stable across runs: a cluster inherits the id its members had in
 item ages out keeps its id, which push-notification de-duplication needs); a brand-new story gets a hash of its oldest item,
 re-hashed if that id is already in use (a story that split between runs: its oldest item's hash may be the other half's id).
 
-The lead (whose headline the cluster shows) is a straight-news item: archive clips, "Watch:" videos, live blogs, opinion and
+A video (a "Watch:" headline or a /video/ page) is matched more loosely: its headline is a caption that shares fewer words
+with the article it goes with, and without the looser match it would show as a story of its own next to that article.
+
+The lead (whose headline the cluster shows) is a straight-news item: archive clips, videos, live blogs, opinion and
 explainers lead only when nothing else is there. Among the rest, the newest item with a decent summary leads.
 """
 
@@ -17,12 +20,17 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
+
+from ingest.filters import VIDEO_PATH
 
 WINDOW = timedelta(hours=36)
 MIN_SHARED = 3  # distinctive words two headlines must share
 ANCHOR_SHARED = 2  # words a joining item must share with the cluster's first item (guards against chaining)
 JACCARD = 0.4
 CONTAINMENT = 0.7  # share of the shorter headline's words found in the longer
+VIDEO_SHARED = 4  # a video joins on more shared words but a lower share: measured on a day's feed, it folds a dozen
+VIDEO_CONTAINMENT = 0.5  # captions into their articles and pairs no unrelated ones (3 shared words did)
 
 _STOPWORDS = frozenset(
     "a an and are as at be been but by can could did do does for from had has have he her his how i if in into is it its "
@@ -42,11 +50,22 @@ _BRACKET_YEAR = re.compile(r"[(\[](\d{4})[)\]]\s*$")  # "... behind the song (20
 DECENT_SUMMARY = 80  # characters; a lead with less shows a near-empty card
 
 
+WATCH_TITLE = re.compile(r"^\s*watch\b", re.IGNORECASE)  # "WATCH: ..." (PBS, ABC), "Watch: ..." (BBC)
+
+
+def is_video(item: dict[str, Any]) -> bool:
+    """Whether the item is a video: a "Watch:" headline or a page under a /video/ or /videos/ path."""
+    return bool(WATCH_TITLE.search(item["title"]) or VIDEO_PATH.search(urlsplit(item.get("url", "")).path))
+
+
 def soft_lead(item: dict[str, Any]) -> bool:
-    """Whether the item's headline is a poor lead: see SOFT_LEAD, or it ends in a bracketed year before its own."""
+    """Whether the item's headline is a poor lead: see SOFT_LEAD, a video page, or it ends in a bracketed year before its
+    own."""
     title = item["title"].strip()
     year = _BRACKET_YEAR.search(title)
-    return bool(SOFT_LEAD.search(title)) or (year is not None and int(year.group(1)) < int(item["published"][:4]))
+    return (
+        bool(SOFT_LEAD.search(title)) or is_video(item) or (year is not None and int(year.group(1)) < int(item["published"][:4]))
+    )
 
 
 def pick_lead(group: list[dict[str, Any]]) -> dict[str, Any]:
@@ -82,14 +101,17 @@ def tokens(title: str) -> frozenset[str]:
     return frozenset(out)
 
 
-def _score(a: frozenset[str], b: frozenset[str]) -> float:
-    """0 if the headlines are not the same story, otherwise a similarity to rank matches by."""
+def _score(a: frozenset[str], b: frozenset[str], video: bool = False) -> float:
+    """0 if the headlines are not the same story, otherwise a similarity to rank matches by. `video`: one of the two is a
+    video, matched by the looser VIDEO_ rule as well."""
     shared = len(a & b)
     if shared < MIN_SHARED:
         return 0.0
     jaccard = shared / len(a | b)
     contained = shared / min(len(a), len(b))
-    return max(jaccard, contained) if jaccard >= JACCARD or contained >= CONTAINMENT else 0.0
+    if jaccard >= JACCARD or contained >= CONTAINMENT:
+        return max(jaccard, contained)
+    return contained if video and shared >= VIDEO_SHARED and contained >= VIDEO_CONTAINMENT else 0.0
 
 
 def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None = None) -> list[dict[str, Any]]:
@@ -98,6 +120,7 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
     Items must be sorted newest first. `previous` maps item id -> cluster id from the last feed, for stable ids.
     """
     toks = [tokens(i["title"]) for i in items]
+    videos = [is_video(i) for i in items]
     stamps = [datetime.fromisoformat(i["published"]) for i in items]
     members: list[list[int]] = []  # cluster -> item indexes
     index: dict[str, set[int]] = defaultdict(set)  # word -> clusters whose members use it
@@ -108,8 +131,10 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
         for c, count in overlap.items():
             if count < MIN_SHARED or len(toks[n] & toks[members[c][0]]) < ANCHOR_SHARED:
                 continue  # cheap necessary conditions first
+            # Loosely only between a video and an article: a video already in a story must not bridge it to another one.
+            loose = videos[n] or all(videos[m] for m in members[c])
             score = max(
-                (_score(toks[n], toks[m]) for m in members[c] if abs(stamps[m] - stamps[n]) <= WINDOW),
+                (_score(toks[n], toks[m], loose) for m in members[c] if abs(stamps[m] - stamps[n]) <= WINDOW),
                 default=0.0,
             )
             if score > best_score:

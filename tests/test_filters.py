@@ -131,6 +131,13 @@ def test_non_stories_are_noise(title: str, url: str) -> None:
     assert block_reason(story(title, url)) == "noise"
 
 
+def test_a_bare_video_page_is_noise_but_one_with_a_summary_stays() -> None:
+    clip = story("Why Zelenskyy is 'more frustrated than ever' | Full Interview", "https://www.politico.com/video/2026/12/11/x")
+    assert block_reason({**clip, "summary": ""}) == "noise"
+    assert block_reason({**clip, "summary": "The Ukrainian president talks about the peace talks."}) is None
+    assert block_reason({**story("Watch: Rahul offers prayers", "https://example.com/india/watch-x"), "summary": ""}) is None
+
+
 def test_obituary_sites_are_noise() -> None:
     assert block_reason(story("Someone", "https://news.google.com/rss/articles/x", domain="dignitymemorial.com")) == "noise"
 

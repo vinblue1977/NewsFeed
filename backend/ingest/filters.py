@@ -129,11 +129,15 @@ def _out_of_season(item: dict[str, Any]) -> bool:
     return False
 
 
+# A video page (ABC, CBS, NBC, BBC, France 24, The Guardian, Politico, Al Jazeera...). One without a summary is a bare
+# clip with nothing to read: dropped. One with a summary stays, folded into its article's story when there is one (cluster.py).
+VIDEO_PATH = re.compile(r"/videos?/", re.IGNORECASE)
+
 _PROMO_SITES = frozenset({"cnbc.com", "tomsguide.com", "nbcnews.com", "cnn.com"})
 
 
 def low_value_reason(item: dict[str, Any], domains: list[str], path: str) -> str | None:
-    """'promo' for shopping, deal and stock-club posts, 'noise' for other non-stories, or None."""
+    """'promo' for shopping, deal and stock-club posts, 'noise' for other non-stories (a bare video among them), or None."""
     title = item.get("title", "")
     if PROMO_PATH.search(path) or PROMO_TITLE.search(title):
         return "promo"
@@ -143,7 +147,7 @@ def low_value_reason(item: dict[str, Any], domains: list[str], path: str) -> str
         for site, pattern in NOISE_PATHS:
             if host_matches(domain, {site}) and pattern.search(path):
                 return "promo" if site in _PROMO_SITES else "noise"
-    if NOISE_TITLE.search(title) or _out_of_season(item):
+    if NOISE_TITLE.search(title) or _out_of_season(item) or (VIDEO_PATH.search(path) and not item.get("summary")):
         return "noise"
     return None
 

@@ -1,5 +1,7 @@
 import io
+import time
 import urllib.request
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -14,6 +16,11 @@ SRC = Source("t", "Test", "https://example.com/feed", "us")
 JPEG = b"\xff\xd8\xff\xe0" + b"0" * 2000
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 2000
 WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"0" * 2000
+
+
+def fresh(name: str) -> tuple[str, float]:
+    """A stored picture put a minute ago."""
+    return name, time.time() - 60
 
 
 def feed(entry: str) -> bytes:
@@ -148,7 +155,7 @@ def test_attach_stores_new_pictures_and_reuses_known_ones(monkeypatch: pytest.Mo
     monkeypatch.setattr(images, "fetch_image", lambda url: (JPEG, "jpg"))
     s3 = S3()
     items = [item("a" * 16), item("b" * 16), item("c" * 16, None)]
-    known = {"b" * 16: "b" * 16 + ".png"}
+    known = {"b" * 16: fresh("b" * 16 + ".png")}
     assert attach_images(s3, "bucket", "data", items, known) == 1
     assert s3.puts == [{"Bucket": "bucket", "Key": f"data/img/{'a' * 16}.jpg", "Body": JPEG, "ContentType": "image/jpeg"}]
     assert items[0]["img"] == "a" * 16 + ".jpg" and items[1]["img"] == "b" * 16 + ".png" and "img" not in items[2]
@@ -182,16 +189,64 @@ def test_the_run_is_capped_and_a_slow_download_is_abandoned(monkeypatch: pytest.
     assert attach_images(S3(), "bucket", "data", slow, {}) == 0 and "img" not in slow[0]
 
 
+STAMP = "2026-12-11T12:00:00+00:00"
+NOW = datetime.fromisoformat(STAMP).timestamp()
+
+
 def test_known_images_ignores_anything_not_our_own_names() -> None:
-    ok = {"id": "a" * 16, "img": "a" * 16 + ".webp"}
+    ok = {"id": "a" * 16, "img": "a" * 16 + ".webp", "imgAt": STAMP}
     bad = [{"id": "b", "img": "../x.jpg"}, {"id": "c", "img": 5}, {"id": 1, "img": "a" * 16 + ".jpg"}, "x", {"id": "d"}]
-    assert known_images([ok, *bad]) == {"a" * 16: "a" * 16 + ".webp"}
+    assert known_images([ok, *bad], now=NOW) == {"a" * 16: ("a" * 16 + ".webp", NOW)}
+
+
+def test_a_picture_is_named_only_while_the_bucket_surely_still_has_it() -> None:
+    day = 86_400.0
+    rows = [
+        {"id": "a" * 16, "img": "a" * 16 + ".jpg", "imgAt": STAMP},
+        {"id": "b" * 16, "img": "b" * 16 + ".jpg", "imgAt": "2026-12-07T12:00:00+00:00"},  # 4 days: maybe deleted
+        {"id": "c" * 16, "img": "c" * 16 + ".jpg", "imgAt": "not a time"},
+        {"id": "d" * 16, "img": "d" * 16 + ".jpg", "imgAt": "2026-12-11T12:00:00"},  # no zone: unknown age
+        {"id": "e" * 16, "img": "e" * 16 + ".jpg", "published": "2026-12-10T00:00:00+00:00"},  # older feed: no imgAt
+        {"id": "f" * 16, "img": "f" * 16 + ".jpg", "published": "2026-12-09T00:00:00+00:00"},  # older feed, past 2 days
+        {"id": "9" * 16, "img": "9" * 16 + ".jpg"},  # no time at all
+    ]
+    found = known_images(rows, now=NOW)
+    assert set(found) == {"a" * 16, "e" * 16}
+    assert NOW - found["e" * 16][1] == images.USE_SECONDS - images.LEGACY_SECONDS + 1.5 * day  # backdated
+    assert known_images(rows[:1], now=NOW + images.USE_SECONDS) == {}
+    assert images.USE_SECONDS < images.EXPIRY_DAYS * day  # a margin before S3 may delete it
+
+
+def test_an_old_picture_is_put_again_and_the_feed_records_when(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(images, "fetch_image", lambda url: (seen.append(url), (JPEG, "jpg"))[1])
+    s3 = S3()
+    last_feed = [
+        {"id": "a" * 16, "img": "a" * 16 + ".jpg", "imgAt": "2026-12-06T12:00:00+00:00"},  # a 5-day-old Local story's
+        {"id": "b" * 16, "img": "b" * 16 + ".jpg", "imgAt": "2026-12-10T12:00:00+00:00"},
+    ]
+    monkeypatch.setattr(images.time, "time", lambda: NOW)
+    known = known_images(last_feed)
+    rows = [item("a" * 16), item("b" * 16), item("c" * 16, None)]
+    rows[2]["imgAt"] = STAMP  # never carried over without a picture
+    assert attach_images(s3, "bucket", "data", rows, known) == 1
+    assert seen == ["https://i.example/x"] and s3.puts[0]["Key"] == f"data/img/{'a' * 16}.jpg"  # b is reused, not put again
+    assert rows[0]["imgAt"] == STAMP and rows[1]["imgAt"] == "2026-12-10T12:00:00+00:00"
+    assert rows[1]["img"] == "b" * 16 + ".jpg" and "img" not in rows[2] and "imgAt" not in rows[2]
+    # The feed written this run is next run's record: the re-put picture now counts as new.
+    assert known_images(rows, now=NOW + 60) == {"a" * 16: ("a" * 16 + ".jpg", NOW), "b" * 16: known["b" * 16]}
+
+
+def test_an_old_picture_without_a_way_to_fetch_it_again_is_dropped() -> None:
+    rows = [item("a" * 16, None)]
+    assert attach_images(S3(), "bucket", "data", rows, {"a" * 16: ("a" * 16 + ".jpg", time.time() - 4 * 86_400)}) == 0
+    assert "img" not in rows[0]
 
 
 def test_a_late_run_fetches_nothing_new_but_keeps_what_it_has(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(images, "fetch_image", lambda url: pytest.fail("must not fetch"))
     items = [item("a" * 16), item("b" * 16)]
-    assert attach_images(S3(), "bucket", "data", items, {"b" * 16: "b" * 16 + ".jpg"}, fetch_new=False) == 0
+    assert attach_images(S3(), "bucket", "data", items, {"b" * 16: fresh("b" * 16 + ".jpg")}, fetch_new=False) == 0
     assert "img" not in items[0] and items[1]["img"] == "b" * 16 + ".jpg" and "_image" not in items[0]
 
 
@@ -313,7 +368,8 @@ def test_known_images_skips_a_borrowed_picture_and_known_misses_reads_the_counts
         {"id": "f", "nopic": "1"},
         "x",
     ]
-    assert known_images(rows) == {"a" * 16: "a" * 16 + ".jpg"}
+    rows[0]["imgAt"] = STAMP
+    assert known_images(rows, now=NOW) == {"a" * 16: ("a" * 16 + ".jpg", NOW)}
     assert images.known_misses(rows) == {"a" * 16: 1, "c": 2}
 
 
@@ -340,7 +396,7 @@ def test_only_stories_on_screen_are_fetched_in_their_order(monkeypatch: pytest.M
     monkeypatch.setattr(images, "MAX_PER_RUN", 2)
     monkeypatch.setattr(images, "WORKERS", 1)
     rows = [item(f"{n:016x}", f"https://i.example/{n}") for n in range(5)]
-    known = {f"{1:016x}": f"{1:016x}.jpg"}
+    known = {f"{1:016x}": fresh(f"{1:016x}.jpg")}
     visible = [f"{4:016x}", f"{1:016x}", "gone", f"{4:016x}", f"{2:016x}", f"{0:016x}"]
     assert attach_images(S3(), "bucket", "data", rows, known, visible=visible) == 2
     assert seen == ["https://i.example/4", "https://i.example/2"]  # 1 is stored already, 0 is past the cap, 3 is not on screen
@@ -374,6 +430,7 @@ def test_a_story_that_drops_out_of_one_feed_and_comes_back_is_not_fetched_again(
     back = [item("a" * 16)]
     assert attach_images(s3, "bucket", "data", back, {}) == 0  # not in the last feed, but this container stored it
     assert back[0]["img"] == "a" * 16 + ".jpg" and len(seen) == 1 and len(s3.puts) == 1
-    monkeypatch.setattr(images.time, "time", lambda: 10**12)  # long after: the bucket may have expired it
+    later = time.time() + images.USE_SECONDS
+    monkeypatch.setattr(images.time, "time", lambda: later)  # long after: the bucket may have expired it
     again = [item("a" * 16)]
     assert attach_images(s3, "bucket", "data", again, {}) == 1 and len(seen) == 2

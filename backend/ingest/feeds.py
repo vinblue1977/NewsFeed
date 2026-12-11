@@ -347,6 +347,33 @@ def _parse_news_sitemap(root: ET.Element, source: Source) -> list[dict[str, Any]
     return items
 
 
+# Publishers that give a story a new URL when they edit it: France 24 moves a wire story from /live-news/ into its section
+# under a new slug, ABC News re-slugs an AP story when its headline changes. An id taken from the URL then made one story a
+# new item at each edit: it dropped out of the feed and came back without its picture, its cluster or its read state.
+# Their stories keep an id from what does not change: France 24's guid (a UUID), ABC's numeric story id.
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+_ABC_PATH_ID = re.compile(r"-(\d{6,})/?$")  # "/US/wireStory/<slug>-138843007"
+_ABC_QUERY_ID = re.compile(r"(?:^|&)id=(\d{6,})(?:&|$)")  # "/Politics/<slug>/story?id=138836823"
+
+
+def story_key(link: str, guid: str | None = None) -> str:
+    """What identifies a story across edits: see above; the link itself for every other publisher."""
+    parts = urlsplit(link)
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    if host == "france24.com" and guid and _UUID.match(guid.strip()):
+        return f"france24:{guid.strip().lower()}"
+    if host in ("abcnews.com", "abcnews.go.com"):
+        found = _ABC_QUERY_ID.search(parts.query) or _ABC_PATH_ID.search(parts.path)
+        if found:
+            return f"abcnews:{found.group(1)}"
+    return link
+
+
+def story_id(link: str, guid: str | None = None) -> str:
+    """The item id: a hash of story_key."""
+    return hashlib.sha256(story_key(link, guid).encode()).hexdigest()[:16]
+
+
 def parse_feed(body: bytes, source: Source) -> list[dict[str, Any]]:
     """Parse an RSS 2.0 or Atom document into items. Entries without a title, a safe link or a date are dropped."""
     check_safe_xml(body)
@@ -381,7 +408,7 @@ def parse_feed(body: bytes, source: Source) -> list[dict[str, Any]]:
             _child(node, f"{ATOM}summary", f"{ATOM}content") if atom else _child(node, "description"), SUMMARY_CHARS
         )
         item: dict[str, Any] = {
-            "id": hashlib.sha256(link.encode()).hexdigest()[:16],
+            "id": story_id(link, None if atom else _child(node, "guid")),
             "title": title,
             "url": link,
             "summary": "" if source.headline_only or summary == title else summary,
