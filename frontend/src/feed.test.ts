@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories } from './feed';
+import { CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat } from './feed';
 import type { Feed, Item } from './types';
 import type { Story } from './feed';
 
@@ -92,6 +92,17 @@ describe('feed helpers', () => {
     const list = stories(feed, 'all');
     expect(topStory(list, NOW)?.item.id).toBe('a');
     expect(topStory(stories(feed, 'tech'), NOW)).toBeUndefined();
+  });
+
+  it('lets a big story give way to a fresher one as it ages, and prefers a story several sources cover', () => {
+    const at = (id: string, hoursAgo: number, sources: number) => ({ item: item(id, { published: new Date(NOW.getTime() - hoursAgo * 3600_000).toISOString() }), cluster: undefined, sources });
+    const big = at('big', 15, 7);  // 6 (the cap) halved 2.5 times: about 1.06
+    const fresh = at('fresh', 2, 3);  // 3 at 2 hours: about 2.38
+    expect(topStory([big, fresh], NOW)?.item.id).toBe('fresh');
+    expect(topStory([at('bigNow', 1, 7), fresh], NOW)?.item.id).toBe('bigNow');
+    expect(topStory([at('alone', 0, 1), at('cooled', 20, 7)], NOW)?.item.id).toBe('cooled');  // hotter (1 vs 0.6), but one source never leads while a covered story is there
+    expect(heat(at('x', 0, 40), NOW)).toBe(6);
+    expect(heat({ ...big, item: item('bad', { published: 'never' }) }, NOW)).toBe(-Infinity);
   });
 
   it('only picks a lead from the last 24 hours: not an old, future-dated or unreadable story', () => {
@@ -300,10 +311,23 @@ describe('discovery', () => {
     mk('top', '2026-11-15T08:00:00Z', 12, 'cricket'), mk('nfl1', '2026-11-14T08:00:00Z', 1, 'nfl'), mk('old', '2026-11-10T08:00:00Z', 9, 'cricket'),
   ];
   it('ranks widely covered stories by sources, leaves out the top story, and keeps Just in to the last day', () => {
-    const d = discovery(list, now);
-    expect(d.widely.map((s) => s.item.id)).toEqual(['wide7', 'wide3']);
+    const d = discovery(list, now);  // the top story is wide7: 'top' has more sources but has cooled for longer
+    expect(d.widely.map((s) => s.item.id)).toEqual(['top', 'wide3']);
     expect(d.justIn.map((s) => s.item.id)).toEqual(['new1']);
     expect(discovery([mk('old', '2026-11-01T00:00:00Z', 1)], now).justIn).toEqual([]);
+  });
+  it('leaves out everything For You shows when told what that is', () => {
+    const onForYou = seenStories();
+    onForYou.add(list[2] as Story);  // wide7
+    onForYou.add(list[0] as Story);  // new1
+    const d = discovery(list, now, [], onForYou);
+    expect(d.widely.map((s) => s.item.id)).toEqual(['top', 'wide3']);
+    expect(d.justIn).toEqual([]);
+  });
+  it('lets one source have at most two stories in Just in', () => {
+    const burst = [1, 2, 3, 4].map((n) => mk(`b${n}`, `2026-11-15T11:0${n}:00Z`, 1));
+    const other = { ...mk('o1', '2026-11-15T10:00:00Z', 1), item: { ...mk('o1', '2026-11-15T10:00:00Z', 1).item, source: 'other' } };
+    expect(discovery([...burst, other], now).justIn.map((s) => s.item.id)).toEqual(['b1', 'b2', 'o1']);
   });
   it('counts every story of a sub-topic, top story included, so a tile matches the list it opens', () => {
     expect(discovery(list, now).corners).toEqual([]);  // cricket and NFL have the Sports tab: they are not among the four fixed tiles

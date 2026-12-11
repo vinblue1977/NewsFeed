@@ -5,7 +5,11 @@ mostly contained in the other) and they were published close together. A new ite
 also share words with that cluster's first item, so one bridging headline cannot chain two stories together.
 
 Cluster ids are stable across runs: a cluster inherits the id its members had in the previous feed (so a story whose oldest
-item ages out keeps its id, which push-notification de-duplication needs); a brand-new story gets a hash of its oldest item.
+item ages out keeps its id, which push-notification de-duplication needs); a brand-new story gets a hash of its oldest item,
+re-hashed if that id is already in use (a story that split between runs: its oldest item's hash may be the other half's id).
+
+The lead (whose headline the cluster shows) is a straight-news item: archive clips, "Watch:" videos, live blogs, opinion and
+explainers lead only when nothing else is there. Among the rest, the newest item with a decent summary leads.
 """
 
 import hashlib
@@ -27,6 +31,41 @@ _STOPWORDS = frozenset(
     "live update updates watch video photos report reports".split()
 )
 _WORD = re.compile(r"[a-z0-9]+")
+
+# Headlines that make a poor lead for a story: an archive clip, a video, a live blog, opinion, a who's-who or a recap.
+SOFT_LEAD = re.compile(
+    r"^(?:from the archives?|watch\b|live\b|opinion\b)|\blive updates\b|\s[-–—] live\b|\bopinion\s*[:|]"
+    r"|\bwho(?:'|’)s who\b|\bwhat we learned\b",
+    re.IGNORECASE,
+)
+_BRACKET_YEAR = re.compile(r"[(\[](\d{4})[)\]]\s*$")  # "... behind the song (2017)": an old clip
+DECENT_SUMMARY = 80  # characters; a lead with less shows a near-empty card
+
+
+def soft_lead(item: dict[str, Any]) -> bool:
+    """Whether the item's headline is a poor lead: see SOFT_LEAD, or it ends in a bracketed year before its own."""
+    title = item["title"].strip()
+    year = _BRACKET_YEAR.search(title)
+    return bool(SOFT_LEAD.search(title)) or (year is not None and int(year.group(1)) < int(item["published"][:4]))
+
+
+def pick_lead(group: list[dict[str, Any]]) -> dict[str, Any]:
+    """The item whose headline a cluster shows: a straight-news one if there is any, then one with a decent summary, then the
+    newest, then the longest summary; the id breaks a tie, so the choice is deterministic."""
+    return max(
+        group,
+        key=lambda i: (not soft_lead(i), len(i["summary"]) >= DECENT_SUMMARY, i["published"], len(i["summary"]), i["id"]),
+    )
+
+
+def _unique_id(seed: str, taken: set[str]) -> str:
+    """A 12-character hash of `seed`, re-hashed with a counter until it is not in `taken`."""
+    cid = hashlib.sha256(seed.encode()).hexdigest()[:12]
+    n = 0
+    while cid in taken:
+        n += 1
+        cid = hashlib.sha256(f"{seed}#{n}".encode()).hexdigest()[:12]
+    return cid
 
 
 def tokens(title: str) -> frozenset[str]:
@@ -83,17 +122,24 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
             index[word].add(best)
 
     previous = previous or {}
+    groups = [[items[m] for m in idxs] for idxs in sorted(members, key=len, reverse=True)]
+    # Inherited ids first, the biggest cluster getting first claim; then fresh ids, which must not repeat any of them.
+    ids: list[str | None] = []
     taken: set[str] = set()
-    clusters = []
-    for idxs in sorted(members, key=len, reverse=True):  # the biggest cluster gets first claim on an inherited id
-        group = [items[m] for m in idxs]
-        oldest = min(group, key=lambda i: (i["published"], i["id"]))
-        lead = max(group, key=lambda i: (len(i["summary"]), i["published"]))
+    for group in groups:
         inherited = [
             c for c, _ in Counter(previous[i["id"]] for i in group if i["id"] in previous).most_common() if c not in taken
         ]
-        cid = inherited[0] if inherited else hashlib.sha256(oldest["id"].encode()).hexdigest()[:12]
-        taken.add(cid)
+        ids.append(inherited[0] if inherited else None)
+        if inherited:
+            taken.add(inherited[0])
+    clusters = []
+    for group, cid in zip(groups, ids, strict=True):
+        if cid is None:
+            oldest = min(group, key=lambda i: (i["published"], i["id"]))
+            cid = _unique_id(oldest["id"], taken)
+            taken.add(cid)
+        lead = pick_lead(group)
         for item in group:
             item["cluster"] = cid
         clusters.append(

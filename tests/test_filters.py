@@ -46,3 +46,126 @@ def test_free_items_pass() -> None:
 
 def test_a_claimed_domain_cannot_hide_the_links_own_host() -> None:
     assert block_reason(item("https://www.wsj.com/a", "example.org")) == "paywalled"
+
+
+def story(title: str, url: str = "https://news.example/a", **kw: str) -> dict[str, str]:
+    return {"title": title, "url": url, **kw}
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Deals: 24GB M5 MacBook Air $400 off, MacBook Pro $400 off, AirPods $89, more",
+        "17 best Home Depot holiday deals — save up to 50% on Christmas trees, holiday decor and more",
+        "Lego holiday deals drop at Amazon — 19 best sales with up to 59% off Lego Star Wars",
+        "Save 20% on this GameSir Super Nova wireless controller, now under $40",
+        "Score a $396 discount on a 1440p gaming PC with RTX 5060 Ti right now",
+        "Huge OLED TV sale just dropped with prices from $699 on LG, Samsung and more",
+        "I found Nintendo Switch 2 games on sale from £19, with delivery in time for Christmas",
+        "Ryobi's Holiday BOGO Deal Is Back, And These Are The Tools You Can Get For Free",
+        "MacBook Air M5 just crashed back to its Black Friday price",
+        "21+ splurge-worthy gifts that are actually worth the money",
+        "The Best Sci-Fi, Fantasy, and Horror Book and Audiobook Gifts of 2026",
+        "15 crowd-pleasing Secret Santa gifts under $15 for every type of coworker",
+        "8 of the best gadget stocking stuffers under $25",
+        "4 Apple Accessories With Deep Discounts On Amazon In December 2026",
+        "The best robot vacuums to buy this year",
+        "Sponsored: a smarter way to save",
+    ],
+)
+def test_promotional_titles_are_blocked(title: str) -> None:
+    assert block_reason(story(title)) == "promo"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.cnbc.com/investingclub/2026/12/11/were-trimming-our-position.html",
+        "https://www.tomsguide.com/sales-events/21-splurge-worthy-gifts",
+        "https://www.nbcnews.com/select/shopping/best-last-minute-gifts-rcna1",
+        "https://www.cnn.com/cnn-underscored/reviews/best-headphones",
+        "https://www.example.com/deals/tv-sale",
+        "https://www.example.com/shopping/gift-ideas",
+    ],
+)
+def test_shopping_sections_are_blocked(url: str) -> None:
+    assert block_reason(story("A headline with nothing promotional", url)) == "promo"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "India, UK pledge to resolve implementation hurdles in trade deal",
+        "House passes bill to avoid shutdown as broader Senate deal stalls",
+        "Homes for sale with big kitchens for hosting in England and Wales",
+        "Stocks close 3% off their record as tech slides",
+        "Siri cofounder wants to ensure AI agents get the best deal for us when shopping",
+        "State-sponsored hackers breach water utilities",
+        "Plan would save $2 trillion over a decade, budget office says",
+        "Three officials accused of taking gifts for contracts",
+        "Taylor Swift tickets go on sale Friday",
+        "Mark Tildesley obituary",
+        "Is now the best time to buy a house?",
+        "'We're selling the farm': growers quit as tariffs bite",  # first person, but not CNBC's club
+    ],
+)
+def test_news_with_shopping_words_passes(title: str) -> None:
+    assert block_reason(story(title)) is None
+
+
+@pytest.mark.parametrize(
+    ("title", "url"),
+    [
+        ("9to5Mac Daily: December 11, 2026 – HomeView software update", "https://9to5mac.com/2026/12/11/daily-december-11-2026/"),
+        ("Lois Starkey Obituary - Arlington Heights, IL", "https://news.google.com/rss/articles/x"),
+        ("John Powell Obituary (1945 - 2026) - Mount Prospect, IL", "https://news.google.com/rss/articles/x"),
+        ("Grayslake Central vs Buffalo Grove Girls Basketball - Nov 21, 2026", "https://news.google.com/rss/articles/x"),
+        ("LIVE: ABC News Live", "https://abcnews.com/video/41463246/"),
+        ("Last-minute pickups for Week 14", "https://www.espn.com/fantasy/football/story/_/id/1/streamers"),
+        ("NFL Fantasy 2026 Start 'Em, Sit 'Em: Kickers", "https://www.nfl.com/news/nfl-fantasy-2026-start-em-sit-em-kickers"),
+        ("1900 Aircraft Interactive", "https://www.nasa.gov/aeronautics/aeronautics-stem/bga/1900-aircraft-interactive/"),
+        ("Here are the big stories from Karnataka today", "https://www.thehindu.com/newsletter/karnataka-today/x"),
+    ],
+)
+def test_non_stories_are_noise(title: str, url: str) -> None:
+    assert block_reason(story(title, url)) == "noise"
+
+
+def test_obituary_sites_are_noise() -> None:
+    assert block_reason(story("Someone", "https://news.google.com/rss/articles/x", domain="dignitymemorial.com")) == "noise"
+
+
+def test_real_stories_on_those_sites_pass() -> None:
+    assert block_reason(story("Giants beat Eagles 20-17", "https://www.espn.com/nfl/story/_/id/1/recap")) is None
+    assert block_reason(story("Artemis crew named", "https://www.nasa.gov/news-release/artemis-crew/")) is None
+    assert block_reason(story("Wetlands recover", "https://www.nasa.gov/earth/ecosystem/wetlands/")) is None
+    assert block_reason(story("Bears vs Packers: five things to watch")) is None
+
+
+@pytest.mark.parametrize(
+    ("published", "topic", "blocked"),
+    [
+        ("2026-12-11T10:00:00+00:00", "local", True),  # five months from July
+        ("2026-06-20T10:00:00+00:00", "local", False),  # in season
+        ("2026-09-02T10:00:00+00:00", "local", False),  # two months after: still in season
+        ("2026-12-11T10:00:00+00:00", "us", False),  # only Local's evergreen search results are judged
+    ],
+)
+def test_out_of_season_holiday_guides_are_noise(published: str, topic: str, blocked: bool) -> None:
+    item = story("July 4th fireworks near me: What to know about shows", published=published, topic=topic)
+    assert (block_reason(item) == "noise") is blocked
+
+
+def test_an_unrelated_local_story_is_in_season() -> None:
+    assert block_reason(story("Village board meets", published="2026-12-11T10:00:00+00:00", topic="local")) is None
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "We're trimming our position in a stock that is in the Federal Reserve's crosshairs",
+        "We’re buying more of this chipmaker after the selloff",
+    ],
+)
+def test_cnbc_club_trades_are_promo_even_through_google_news(title: str) -> None:
+    assert block_reason(story(title, "https://news.google.com/rss/articles/x", domain="cnbc.com")) == "promo"

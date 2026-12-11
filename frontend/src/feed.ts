@@ -227,9 +227,26 @@ export function splitRecent(list: Story[], now: Date): { recent: Story[]; earlie
   return { recent, earlier: [...earlier, ...undated] };
 }
 
-/** The lead story: the best-covered cluster from the last day (ties: newest). */
+const HEAT_HALF_LIFE_H = 6;  // a story's coverage counts half as much every six hours...
+const HEAT_MAX_SOURCES = 6;  // ...and counts at most this many sources, so one huge story cannot hold the top all day
+
+/** How much a story should lead right now: its sources (at most HEAT_MAX_SOURCES), halving every HEAT_HALF_LIFE_H hours of age.
+ * A future date counts as just now; an unreadable one scores lowest. */
+export function heat(s: Story, now: Date): number {
+  const age = ageMs(s.item.published, now);
+  if (Number.isNaN(age)) return -Infinity;
+  const sources = Number.isFinite(s.sources) ? Math.min(Math.max(s.sources, 1), HEAT_MAX_SOURCES) : 1;
+  return sources * 0.5 ** (age / HOUR_MS / HEAT_HALF_LIFE_H);
+}
+
+/** Hottest first (ties: newest). */
+const byHeat = (now: Date) => (a: Story, b: Story) => heat(b, now) - heat(a, now) || b.item.published.localeCompare(a.item.published);
+
+/** The lead story: the hottest story from the last day that more than one source covers (none: the hottest of all), so a big
+ * story leads while it is fresh and gives way to newer ones through the day. */
 export function topStory(list: Story[], now: Date): Story | undefined {
-  return [...recentOnly(list, now)].sort((a, b) => b.sources - a.sources || b.item.published.localeCompare(a.item.published))[0];
+  const recent = [...recentOnly(list, now)].sort(byHeat(now));
+  return recent.find((s) => s.sources > 1) ?? recent[0];
 }
 
 const SAME_SHARED = 3;  // headlines about one thing share this many distinctive words...
@@ -283,11 +300,11 @@ export function seenStories(feed?: Feed): Seen {
   };
 }
 
-/** The daily briefing: up to `size` stories from the last day. The best covered story of each topic is chosen first (so it is
- *  not all one topic), then the best of what is left; the result is listed best covered first (most sources, ties newest).
+/** The daily briefing: up to `size` stories from the last day. The hottest story of each topic (see `heat`) is chosen first (so
+ *  it is not all one topic), then the hottest of what is left; the result is listed hottest first.
  *  A story like one already in `seen` is passed over, and the chosen ones are added to it. */
 export function briefing(list: Story[], now: Date, size = 5, seen: Seen = seenStories()): Story[] {
-  const best = (a: Story, b: Story) => b.sources - a.sources || b.item.published.localeCompare(a.item.published);
+  const best = byHeat(now);
   const ranked = [...recentOnly(list, now)].sort(best);
   const picked: Story[] = [];
   const topics = new Set<Topic>();
@@ -413,6 +430,16 @@ export function sections(list: Story[], top: Story | undefined, hidden: string[]
   });
 }
 
+/** Everything For You shows above Following: the top story, the briefing and the sections, chosen together so a story shows
+ * once. `seen` holds all of them, so Browse can leave them out too. */
+export function forYou(feed: Feed, list: Story[], now: Date, hidden: string[] = [], order: string[] = []): { lead: Story | undefined; brief: Story[]; grouped: Section[]; seen: Seen } {
+  const seen = seenStories(feed);
+  const lead = topStory(list, now);
+  if (lead) seen.add(lead);
+  const brief = briefing(list, now, 5, seen);
+  return { lead, brief, grouped: sections(list, lead, hidden, order, seen), seen };
+}
+
 export type Route = { kind: 'home' } | { kind: 'local' } | { kind: 'discovery'; sub?: string } | { kind: 'sports'; sub?: string } | { kind: 'films'; sub?: string } | { kind: 'markets' } | { kind: 'settings' } | { kind: 'quote'; id: string } | { kind: 'story'; id: string } | { kind: 'read'; id: string };
 
 /** The screen named by the URL hash: "#/story/<cluster id>", "#/read/<item id>" (opens the publisher's page), "#/local", "#/discovery", "#/discovery/<sub-topic>", "#/sports", "#/sports/<sub-topic>", "#/films", "#/films/<sub-topic>", "#/markets", "#/settings", "#/quote/<symbol>", anything else is the home screen. */
@@ -470,20 +497,33 @@ export const DISCOVERY_PER_SECTION = 5;
  * the other topics have a tab, a For You section or a strip of their own. A tile with no stories is left out. */
 export const CORNER_ROUTES = ['#/discovery/world', '#/discovery/gadgets', '#/discovery/science', '#/discovery/politics'] as const;
 
+const JUST_IN_PER_SOURCE = 2;  // so one outlet's burst cannot fill "Just in"
+
 /** What the Browse screen (internally Discovery) shows, from `list` (newest first; local stories are not in it, they have their own tab).
- * - widely: stories from the last day that several sources cover, most sources first (ties: newest); the For You top story is left out
- * - justIn: the newest stories from the last day not already above
+ * - widely: stories from the last day that several sources cover, most sources first (ties: newest)
+ * - justIn: the newest stories from the last day not already above, at most JUST_IN_PER_SOURCE from one source
+ *   Both leave out what For You shows (`onForYou`, from `forYou`); without it, only the top story is left out.
  * - corners: the four fixed sub-topics (CORNER_ROUTES), each with its newest story and its story count. These use every story
  *   in the feed (any age, top story included; `extraList` adds the Browse-only science stories, which are not in `list`), so a tile's count
  *   matches the list it opens. */
-export function discovery(list: Story[], now: Date, extraList: Story[] = []): { widely: Story[]; justIn: Story[]; corners: Corner[] } {
-  const rest = recentOnly(withoutTop(list, topStory(list, now)), now);
+export function discovery(list: Story[], now: Date, extraList: Story[] = [], onForYou?: Seen): { widely: Story[]; justIn: Story[]; corners: Corner[] } {
+  const rest = recentOnly(onForYou ? list : withoutTop(list, topStory(list, now)), now);
+  const fresh = (s: Story) => !onForYou?.has(s);  // asked lazily: the headline comparison is the costly part
   const widely = rest
     .filter((s) => s.sources > 1)
     .sort((a, b) => b.sources - a.sources || b.item.published.localeCompare(a.item.published))
+    .filter(fresh)
     .slice(0, DISCOVERY_PER_SECTION);
   const seen = new Set(widely);
-  const justIn = rest.filter((s) => !seen.has(s)).slice(0, DISCOVERY_PER_SECTION);
+  const perSource = new Map<string, number>();
+  const justIn: Story[] = [];
+  for (const s of rest) {
+    if (justIn.length >= DISCOVERY_PER_SECTION) break;
+    const n = perSource.get(s.item.source) ?? 0;
+    if (seen.has(s) || n >= JUST_IN_PER_SOURCE || !fresh(s)) continue;
+    perSource.set(s.item.source, n + 1);
+    justIn.push(s);
+  }
   const byKey = new Map<string, Corner>();  // keyed by the list the tile opens: Sports and Browse may use one sub-topic id, and each opens its own tab
   for (const s of [...list, ...extraList]) {
     const id = subtopicOf(s.item);

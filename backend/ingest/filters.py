@@ -1,10 +1,11 @@
-"""Item filters: paywalled publishers, low-value noise, and known paid-content URL patterns.
+"""Item filters: paywalled publishers, low-value noise, promotional posts, and known paid-content URL patterns.
 
 Free articles only (see PLAN.md). Paywall status cannot be detected from a feed, so this is a block list plus a few
 URL patterns, extended by hand when a source turns out to be gated. Metered sources are kept and flagged instead.
 """
 
 import re
+from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -39,6 +40,7 @@ NOISE_DOMAINS = frozenset(
         "globenewswire.com",
         "einpresswire.com",
         "openpr.com",
+        "dignitymemorial.com",
         # England, not the Illinois village: the place name "Lincolnshire" also matches the county's papers
         "lincolnshireworld.com",
         "lincolnshirelive.co.uk",
@@ -58,6 +60,94 @@ PAID_PATHS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
+# (domain, path regex) for sections of a news site that are not news: shopping and deal posts, a stock-picking club's own trades,
+# fantasy-sports advice and evergreen teaching pages.
+NOISE_PATHS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("cnbc.com", re.compile(r"^/investingclub/", re.IGNORECASE)),  # CNBC Investing Club: "We're trimming our position in..."
+    ("tomsguide.com", re.compile(r"^/sales-events/", re.IGNORECASE)),
+    ("nbcnews.com", re.compile(r"^/select/", re.IGNORECASE)),  # NBC Select: shopping
+    ("cnn.com", re.compile(r"/cnn-underscored/", re.IGNORECASE)),  # CNN Underscored: shopping
+    ("espn.com", re.compile(r"^/fantasy/", re.IGNORECASE)),
+    ("nfl.com", re.compile(r"^/news/nfl-fantasy-", re.IGNORECASE)),
+    (
+        "nasa.gov",
+        re.compile(r"/(?:[a-z]+-)*stem/", re.IGNORECASE),
+    ),  # "1900 Aircraft Interactive", "Unpowered Aircraft (1900-1902)"
+    ("thehindu.com", re.compile(r"^/newsletter/", re.IGNORECASE)),  # a newsletter digest: "Here are the big stories from..."
+)
+
+# Any site's shopping sections: a whole path segment, so "/news/best-deal-for-farmers" is not one.
+PROMO_PATH = re.compile(r"/(?:deals|coupons?|shopping|sponsored|partner-content|paid-content)/", re.IGNORECASE)
+
+# Titles of deal, sale and gift-guide posts. Narrow on purpose: "deal" and "sale" alone are news words ("trade deal", "arms
+# sale"); these need a price cut, a "Deals:" label or a gift list.
+PROMO_TITLE = re.compile(
+    r"^deals?:"
+    r"|\b\d{1,2}% off\b(?! (?:its|their|the|record|all-time|highs?|peaks?|lows?|levels?)\b)"  # not "shares 5% off their high"
+    r"|[$£€]\d[\d,.]* off\b|[$£€]\d[\d,.]* discount\b|\bsave up to \d{1,2}%|^save \d{1,2}% on\b"
+    r"|\bprices from [$£€]\d"
+    r"|\bBOGO\b|\bpromo codes?\b|\bcoupon codes?\b|\bgift guide\b|^sponsored:|\(sponsored\)"
+    r"|\bon sale (?:from|for|now|right now|ahead|at)\b"
+    r"|\bBlack Friday price\b|\bstocking stuffers\b|\bgifts under [$£€]\d|\bdiscounts? on Amazon\b"
+    r"|\bbest (?!time\b).{0,60}\bto buy\b"  # not "the best time to buy a house"
+    r"|^\d+\+ .{0,40}\bgifts\b|^(?:the )?best .{0,60}\bgifts\b|\blast-minute gifts\b",
+    re.IGNORECASE,
+)
+# CNBC Investing Club's own trades, also when the link is a Google News one (the URL path check then cannot see them).
+CLUB_TITLE = re.compile(r"\bwe(?:'|’)re (?:buying|trimming|selling|adding to|exiting)\b|\bour position\b", re.IGNORECASE)
+
+_MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?"
+
+# Titles that are never a story: a site's daily roundup, an obituary listing, a game's schedule page, a live-stream page.
+NOISE_TITLE = re.compile(
+    r"^[\w .'’&-]{2,30} Daily: " + _MONTH + r" \d{1,2}, \d{4}\b"  # "9to5Mac Daily: December 11, 2026 – ..."
+    r"|\bObituary(?: \(\d{4} ?- ?\d{4}\))? - [^-]+, [A-Z]{2}$"  # "Lois Starkey Obituary - Arlington Heights, IL"
+    r"|\svs\.? .+ - " + _MONTH + r" \d{1,2}, \d{4}$"  # "Grayslake Central vs Buffalo Grove Girls Basketball - Nov 21, 2026"
+    r"|^LIVE: [\w ]+ Live$"  # "LIVE: ABC News Live", the channel's stream
+)
+
+# Holiday-event guides ("July 4th fireworks near me") that a local search keeps returning all year. Holiday -> its month.
+SEASONAL = (
+    (re.compile(r"\b(?:July 4th|4th of July|Fourth of July|Independence Day)\b", re.IGNORECASE), 7),
+    (re.compile(r"\bMemorial Day\b", re.IGNORECASE), 5),
+    (re.compile(r"\bLabor Day\b", re.IGNORECASE), 9),
+    (re.compile(r"\bHalloween\b", re.IGNORECASE), 10),
+    (re.compile(r"\bSt\.? Patrick'?s Day\b", re.IGNORECASE), 3),
+)
+SEASON_MONTHS = 2  # a holiday story more than this many months from the holiday is out of season
+
+
+def _out_of_season(item: dict[str, Any]) -> bool:
+    """A Local story about a holiday that is months away (or months past): an evergreen guide, not news."""
+    if item.get("topic") != "local" or not item.get("published"):
+        return False
+    month = datetime.fromisoformat(item["published"]).month
+    for pattern, holiday in SEASONAL:
+        if pattern.search(item.get("title", "")):
+            gap = abs(month - holiday)
+            return min(gap, 12 - gap) > SEASON_MONTHS
+    return False
+
+
+_PROMO_SITES = frozenset({"cnbc.com", "tomsguide.com", "nbcnews.com", "cnn.com"})
+
+
+def low_value_reason(item: dict[str, Any], domains: list[str], path: str) -> str | None:
+    """'promo' for shopping, deal and stock-club posts, 'noise' for other non-stories, or None."""
+    title = item.get("title", "")
+    if PROMO_PATH.search(path) or PROMO_TITLE.search(title):
+        return "promo"
+    for domain in domains:
+        if host_matches(domain, {"cnbc.com"}) and CLUB_TITLE.search(title):
+            return "promo"
+        for site, pattern in NOISE_PATHS:
+            if host_matches(domain, {site}) and pattern.search(path):
+                return "promo" if site in _PROMO_SITES else "noise"
+    if NOISE_TITLE.search(title) or _out_of_season(item):
+        return "noise"
+    return None
+
+
 def host_matches(host: str, domains: frozenset[str] | set[str]) -> bool:
     """True if `host` is one of `domains` or a subdomain of one."""
     host = host.lower().removeprefix("www.")
@@ -65,7 +155,7 @@ def host_matches(host: str, domains: frozenset[str] | set[str]) -> bool:
 
 
 def block_reason(item: dict[str, Any]) -> str | None:
-    """Why an item must not be shown ('paywalled' or 'noise'), or None. Uses the item's `domain` and its URL."""
+    """Why an item must not be shown ('paywalled', 'noise' or 'promo'), or None. Uses the item's `domain`, URL and title."""
     # Check the claimed domain and the link's own host: a Google News item's <source> is attacker-controlled.
     domains = [d for d in (item.get("domain"), urlsplit(item["url"]).hostname) if d]  # claimed domain first: deterministic
     path = urlsplit(item["url"]).path
@@ -77,4 +167,4 @@ def block_reason(item: dict[str, Any]) -> str | None:
         for site, pattern in PAID_PATHS:
             if host_matches(domain, {site}) and pattern.search(path):
                 return "paywalled"
-    return None
+    return low_value_reason(item, domains, path)

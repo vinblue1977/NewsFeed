@@ -66,6 +66,65 @@ def headline_like(item: dict[str, Any]) -> bool:
     return len(_WORD.findall(head)) >= 3
 
 
+# Topic corrections for general outlets whose section feeds carry stray stories: BBC's technology feed files an oil-price story
+# under Technology, NPR's top-stories feed (filed as US) carries a foreign election. Conservative on purpose: a story moves only
+# when its headline has none of the words that would keep it, and strong words of the other section.
+GENERAL_TECH_FEEDS = frozenset({"bbc-tech"})
+TECH_WORDS = re.compile(
+    r"\b(?:tech\w*|AI|A\.I\.|artificial intelligence|cyber\w*|hack\w*|data|software|apps?|online|internet|digital|chips?"
+    r"|semiconductor\w*|computers?|computing|phones?|smartphones?|iPhones?|robot\w*|social media|crypto\w*|bitcoin|algorithm\w*"
+    r"|Nvidia|Apple|Google|Meta|Microsoft|Amazon|OpenAI|Anthropic|Tesla|TikTok|Instagram|Facebook|YouTube|ChatGPT|Ofcom"
+    r"|breach\w*|websites?|streaming|satellites?|electric|EVs?|batter(?:y|ies)|games?|gaming|space)\b",
+    re.IGNORECASE,
+)
+BUSINESS_WORDS = re.compile(
+    r"\b(?:oil|crude|stocks?|shares|stock market|interest rates?|inflation|central bank|Bank of England|tariffs?|GDP|economy"
+    r"|recession|FTSE|Dow|S&P|bond yields?|mortgages?|earnings|profits?)\b",
+    re.IGNORECASE,
+)
+WORLD_WORDS = re.compile(r"\b(?:war|ceasefire|troops|missiles?|invasion|election|prime minister|president)\b", re.IGNORECASE)
+GOVERNMENT_WORDS = re.compile(
+    r"\b(?:elects?|elected|elections?|votes?|voting|polls|parliament\w*|prime minister|PM|president|vice president"
+    r"|government|cabinet|coalition|coup|junta|referendum|king|monarch)\b",
+    re.IGNORECASE,
+)
+# Countries whose names are not also common US words or places ("Georgia", "Jordan", "Chad" and "Turkey" are left out).
+FOREIGN_COUNTRY = re.compile(
+    r"\b(?:Afghanistan|Argentina|Australia|Austria|Bangladesh|Belarus|Belgium|Bolivia|Brazil|Britain|UK|Bulgaria|Cambodia"
+    r"|Canada|Chile|China|Colombia|Croatia|Cuba|Czech Republic|Denmark|Ecuador|Egypt|Ethiopia|Finland|France|Germany|Ghana"
+    r"|Greece|Guatemala|Haiti|Honduras|Hungary|India|Indonesia|Iran|Iraq|Ireland|Israel|Italy|Japan|Kenya|Lebanon|Libya"
+    r"|Malaysia|(?<!New )Mexico|Myanmar|Nepal|Netherlands|New Zealand|Nicaragua|Nigeria|North Korea|Norway|Pakistan|Peru"
+    r"|Philippines|Poland|Portugal|Romania|Russia|Saudi Arabia|Serbia|Somalia|South Africa|South Korea|Spain|Sri Lanka|Sudan"
+    r"|Sweden|Switzerland|Syria|Taiwan|Thailand|Tunisia|Ukraine|Venezuela|Vietnam|Yemen|Zimbabwe)(?:'s|’s)?\b"
+)
+US_WORDS = re.compile(
+    r"\b(?:US|U\.S\.?|USA|America|Americans?|Trump|Biden|Vance|Rubio|Washington|White House|Congress|Senate|Pentagon"
+    r"|federal|Democrats?|Republicans?|GOP)\b"
+)
+ROUNDUP = re.compile(r"\bRundown\b|\. And,? ", re.IGNORECASE)  # a headline that bundles several stories: left where it is
+
+
+def corrected_topic(item: dict[str, Any]) -> str | None:
+    """A better topic for a clearly misfiled story, or None to keep its own. Business, then World, for a general outlet's
+    technology-feed story with no technology words; World for a US-feed story about a foreign country's government or election
+    that does not name the US."""
+    title = item["title"]
+    if item["topic"] == "tech" and item.get("source_id") in GENERAL_TECH_FEEDS and not TECH_WORDS.search(title):
+        if BUSINESS_WORDS.search(title):
+            return "business"
+        if WORLD_WORDS.search(title):
+            return "world"
+    if (
+        item["topic"] == "us"
+        and FOREIGN_COUNTRY.search(title)
+        and GOVERNMENT_WORDS.search(title)
+        and not US_WORDS.search(title)
+        and not ROUNDUP.search(title)
+    ):
+        return "world"
+    return None
+
+
 def _is_google_news(url: str) -> bool:
     return urlsplit(url).hostname == "news.google.com"
 
@@ -144,6 +203,7 @@ def collect(
     politics = re.compile(POLITICS_RE, re.IGNORECASE)
     items: dict[str, dict[str, Any]] = {}
     by_headline: dict[tuple[str, str], dict[str, Any]] = {}
+    moved: set[str] = set()  # ids of stories given a corrected topic: a duplicate must not tag them for the old section
     status: dict[str, dict[str, Any]] = {}
     for source, parsed, error in results:
         kept = 0
@@ -180,13 +240,17 @@ def collect(
             if only and not only.search(f"{item['title']} {item['summary']}"):
                 filtered += 1
                 continue
-            if source.topic == "us" and not item.get("subtopic") and politics.search(item["title"]):
+            if topic := corrected_topic(item):
+                item["topic"] = topic
+                item.pop("subtopic", None)  # the source's sub-topic belongs to the section the story left
+                moved.add(item["id"])
+            if item["topic"] == "us" and not item.get("subtopic") and politics.search(item["title"]):
                 item["subtopic"] = "politics"  # a politics story from a general US feed still lands in the politics sections
             key = _dedupe_key(item["url"])
             same_headline = (item["source"].lower(), item["title"].lower())  # a direct feed and Google News carry one story
             seen = items.get(key) or by_headline.get(same_headline)
             if seen is not None:
-                if item.get("subtopic") and not seen.get("subtopic"):
+                if item.get("subtopic") and not seen.get("subtopic") and seen["id"] not in moved:
                     seen["subtopic"] = item["subtopic"]  # first seen in a general feed: it still gets the sub-topic tag
                 if source.alert:
                     seen["_alert"] = True  # the village's own alert for a story another feed carried first is still an alert

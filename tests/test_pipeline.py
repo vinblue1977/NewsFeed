@@ -1300,3 +1300,59 @@ def test_a_silent_local_feed_is_not_named_in_the_public_status() -> None:
     assert status["loud"]["name"] == "village.example"  # it produced a story, which already shows its name
     assert "name" not in status["quiet"]  # nothing public shows this host: Settings says "Local feed N"
     assert status["nat"]["name"] == "Site"  # a national feed is always named
+
+
+@pytest.mark.parametrize(
+    ("title", "topic", "source_id", "expected"),
+    [
+        ("Oil price falls to lowest since August on US-Iran war peace hopes", "tech", "bbc-tech", "business"),
+        ("Ukraine and Russia agree a ceasefire in the east", "tech", "bbc-tech", "world"),
+        ("Data of 1.7 million passengers stolen in airport hack", "tech", "bbc-tech", None),  # tech words: stays
+        ("Nvidia shares fall after chip export warning", "tech", "bbc-tech", None),
+        ("Why packaging is becoming collectable", "tech", "bbc-tech", None),  # neither business nor world words
+        ("Oil price falls to lowest since August", "tech", "verge", None),  # only a general outlet's tech feed
+        ("Indonesia elects new vice president as authorities probe alleged plot", "us", "npr", "world"),
+        ("Gadi Eisenkot Becomes Israel’s Prime Minister, Ousting Netanyahu", "us", "nbc", "world"),
+        ("Trump congratulates Israel's new prime minister", "us", "nbc", None),  # names the US side
+        ("U.S. and Mexico agree on border government talks", "us", "nbc", None),
+        ("New Mexico governor wins election", "us", "nbc", None),
+        ("Israel votes on a new government and inflation shows few signs of abating: Morning Rundown", "us", "nbc", None),
+        ("Eisenkot becomes Israel's new PM. And, why Diane Rehm wants a physician-assisted death", "us", "npr", None),
+        ("Hundreds of immigrants join in detention center hunger strikes", "us", "npr", None),
+        ("Indonesia elects new vice president", "world", "bbc-world", None),
+    ],
+)
+def test_misfiled_stories_get_a_better_topic(title: str, topic: str, source_id: str, expected: str | None) -> None:
+    assert pipeline.corrected_topic({"title": title, "topic": topic, "source_id": source_id}) == expected
+
+
+def test_collect_moves_a_misfiled_story_and_drops_its_subtopic() -> None:
+    docs = {
+        "https://a.example/f": rss(
+            ("Indonesia elects new vice president", "https://a.example/1", "", "Fri, 13 Nov 2026 11:00:00 GMT"),
+            ("Senate passes spending bill", "https://a.example/2", "", "Fri, 13 Nov 2026 10:00:00 GMT"),
+        ),
+        "https://b.example/f": rss(  # the same story (same link) under a headline that is not corrected
+            ("New vice president named after vote", "https://a.example/1", "", "Fri, 13 Nov 2026 11:00:00 GMT"),
+        ),
+    }
+    sources = [src("a", "a", subtopic="politics"), src("b", "b", subtopic="politics")]
+    items, _ = collect(sources, now=NOW, fetcher=docs.__getitem__)
+    by_title = {i["title"]: i for i in items}
+    moved = by_title["Indonesia elects new vice president"]
+    assert moved["topic"] == "world" and "subtopic" not in moved  # a duplicate from a politics feed does not add it back
+    assert by_title["Senate passes spending bill"]["topic"] == "us"
+    assert by_title["Senate passes spending bill"]["subtopic"] == "politics"
+
+
+def test_collect_blocks_promotional_posts() -> None:
+    docs = {
+        "https://a.example/f": rss(
+            ("Fed holds rates steady", "https://www.cnbc.com/2026/11/13/fed.html", "", "Fri, 13 Nov 2026 11:00:00 GMT"),
+            ("A stock in the Fed's crosshairs", "https://www.cnbc.com/investingclub/2026/x", "", "Fri, 13 Nov 2026 10:00:00 GMT"),
+            ("Deals: MacBook Air $400 off", "https://9to5mac.com/2026/11/13/deals/", "", "Fri, 13 Nov 2026 09:00:00 GMT"),
+        )
+    }
+    items, status = collect([src("a", "a")], now=NOW, fetcher=docs.__getitem__)
+    assert [i["title"] for i in items] == ["Fed holds rates steady"]
+    assert status["a"]["blocked"] == 2
