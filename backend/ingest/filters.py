@@ -93,6 +93,19 @@ PROMO_TITLE = re.compile(
     r"|^\d+\+ .{0,40}\bgifts\b|^(?:the )?best .{0,60}\bgifts\b|\blast-minute gifts\b",
     re.IGNORECASE,
 )
+# SlashGear-only titles (a site that mixes real news with filler). Deals and gift lists are promo; evergreen explainers are noise.
+SLASHGEAR_PROMO_TITLE = re.compile(
+    r"\bdeep discounts?\b"  # "4 Husky Hand Tools With Deep Discounts In December 2026"
+    r"|\bunder [$£€]\d[\d,]* .{0,60}\bgifts?\b|\bgift (?:guide|ideas?)\b|\bgreat .{0,20}\bgifts?\b",
+    re.IGNORECASE,
+)
+SLASHGEAR_NOISE_TITLE = re.compile(
+    r"\bvs\.? .{1,80}: which\b"  # "Thick Vs. Thin: Which String Trimmer Line Is Best For Yard Work?"
+    r"|^why (?:are|do|does|did) .{0,100}\?$"  # "Why Are Gas Stations Built So Close To Each Other?"
+    r"|^why [^?]{0,60}\bhas (?!been\b|just\b|decided\b|recalled\b)"  # "Why Hawaii Has Interstate Highways (...)"
+    r"|^can you (?:diy|sharpen)\b|^what(?:'|’)s the difference between\b",
+    re.IGNORECASE,
+)
 # CNBC Investing Club's own trades, also when the link is a Google News one (the URL path check then cannot see them).
 CLUB_TITLE = re.compile(r"\bwe(?:'|’)re (?:buying|trimming|selling|adding to|exiting)\b|\bour position\b", re.IGNORECASE)
 
@@ -144,6 +157,11 @@ def low_value_reason(item: dict[str, Any], domains: list[str], path: str) -> str
     for domain in domains:
         if host_matches(domain, {"cnbc.com"}) and CLUB_TITLE.search(title):
             return "promo"
+        if host_matches(domain, {"slashgear.com"}):
+            if SLASHGEAR_PROMO_TITLE.search(title):
+                return "promo"
+            if SLASHGEAR_NOISE_TITLE.search(title):
+                return "noise"
         for site, pattern in NOISE_PATHS:
             if host_matches(domain, {site}) and pattern.search(path):
                 return "promo" if site in _PROMO_SITES else "noise"
