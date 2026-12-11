@@ -248,7 +248,7 @@ SOURCES: tuple[Source, ...] = (
     _s("ars-science", "Ars Technica", "https://feeds.arstechnica.com/arstechnica/science", "science", "science"),
     _s("bbc-science", "BBC News", "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", "science", "science"),
     _s("guardian-science", "The Guardian", "https://www.theguardian.com/science/rss", "science", "science"),
-    _s("npr-science", "NPR", "https://www.npr.org/rss/rss.php?id=1007", "science", "science"),
+    _s("npr-science", "NPR", "https://feeds.npr.org/1007/rss.xml", "science", "science"),
     # Technology
     _s("ars-gadgets", "Ars Technica", "https://feeds.arstechnica.com/arstechnica/gadgets", "tech", "gadgets"),
     _s("ars", "Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", "tech"),
@@ -263,7 +263,6 @@ SOURCES: tuple[Source, ...] = (
     _s("register", "The Register", "https://www.theregister.com/headlines.atom", "tech"),
     _s("bbc-tech", "BBC News", "https://feeds.bbci.co.uk/news/technology/rss.xml", "tech"),
     # Linux, in the Technology tile too
-    _s("9to5linux", "9to5Linux", "https://9to5linux.com/feed", "tech", "gadgets"),
     _s("phoronix", "Phoronix", "https://www.phoronix.com/rss.php", "tech", "gadgets"),
     _s("omgubuntu", "OMG! Ubuntu", "https://www.omgubuntu.co.uk/feed", "tech", "gadgets"),
     _s("itsfoss", "It's FOSS News", "https://news.itsfoss.com/feed/", "tech", "gadgets"),
