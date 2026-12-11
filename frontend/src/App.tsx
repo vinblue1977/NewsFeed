@@ -137,7 +137,7 @@ function StoryRow({ s, now }: { s: Story; now: Date }) {
           : <Source name={s.item.source} when={s.sources > 1 ? '' : timeAgo(s.item.published, now)} extra={topicLabel(s.item.topic)} />}
         <h3>{s.item.title}</h3>
         {s.sources > 1 && (
-          <div class="cl"><span class="pill">{s.sources} outlets</span><span class="cl-meta"><span class="cl-when">{timeAgo(s.item.published, now)}</span><span class="cl-topic">{topicLabel(s.item.topic)}</span></span></div>
+          <div class="cl"><span class="pill">{s.sources} outlets</span><span class="cl-when">{timeAgo(s.item.published, now)}</span></div>
         )}
       </div>
       <Pic item={s.item} class="thumb" onFail={() => setBroken(imageSrc(s.item))} />

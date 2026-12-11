@@ -55,10 +55,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .stack .fav + .fav { margin-left: -6px; }
 .cl { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); margin-top: 2px; }
 .pill { flex: none; white-space: nowrap; padding: 2px 9px; border-radius: 999px; background: #2a2d32; color: #e8eaed; font-size: 13px; font-weight: 600; }
-.cl-meta { display: flex; min-width: 0; white-space: nowrap; }
-.cl-when { flex: none; }
-.cl-topic { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cl-topic::before { content: " · "; white-space: pre; }
+.cl-when { white-space: nowrap; }
 .fav { width: 18px; height: 18px; border-radius: 50%; color: #fff; font-size: 10px; display: flex; align-items: center; justify-content: center; font-weight: 600; flex: none; }
 
 .topcard { display: block; margin: 0 16px 10px; padding: 18px 16px; background: var(--card-bg); border-radius: 14px; }
