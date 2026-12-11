@@ -14,7 +14,7 @@ import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORD
 import { dayKey, loadRead, markRead } from './briefing';
 import { dividerAt, dividerLabel, loadLastVisit, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
 import type { Route, Section, Story } from './feed';
-import { activePreMarket, dayRange, earningDate, earningDay, EARNINGS_DAYS, type Earning, type Earnings, earningTime, epsLabel, etClock, formatMove, historyChange, isFresh as marketsFresh, isMarketNews, marketPhase, earningsToday, preMarketLabel, type PreMarket, signedPercent, stripMoves, type Markets, priceLabel, type Quote, sparkline, upcoming, watchTerms } from './markets';
+import { activePreMarket, dayRange, earningDate, earningDay, EARNINGS_DAYS, type Earning, type Earnings, earningTime, epsLabel, etClock, formatMove, historyChange, isCurrent as marketsCurrent, isMarketNews, marketPhase, earningsToday, preMarketLabel, type PreMarket, signedPercent, stripMoves, type Markets, priceLabel, type Quote, sparkline, upcoming, watchTerms } from './markets';
 import { usePullToRefresh } from './pull';
 import { httpsOrigin, PUSH_NOTES, PUSH_SUMMARY, PUSH_TOPICS, pushState, registration, validTime, type PushEnv, type PushPrefs, type PushTopic, type Subscription } from './push';
 import { disable as disablePush, enable as enablePush, readEnv } from './pushClient';
@@ -342,7 +342,7 @@ function QuoteScreen({ markets, earnings, loaded, symbol, now, canGoBack }: { ma
   const points = sparkline(series, 300, 120);
   const lo = series.length ? Math.min(...series) : undefined;
   const hi = series.length ? Math.max(...series) : undefined;
-  const stale = markets ? !marketsFresh(markets.generated, now) : false;
+  const stale = markets ? !marketsCurrent(markets, now) : false;
   return (
     <div class="wrap">
       <div class="back"><button type="button" class="ib" aria-label="Back" onClick={goBack}>‹</button></div>
@@ -762,7 +762,7 @@ function MarketsScreen({ markets, earnings, hasKey, loaded, now, hidden, collaps
   const tickers = markets ? markets.tickers.filter((q) => !hidden.includes(q.symbol)) : [];
   const soon = useMemo(() => upcoming(earnings, tickers.map((q) => q.symbol), now, EARNINGS_DAYS), [earnings, tickers, now]);
   const nextBy = useMemo(() => new Map(soon.map((e) => [e.symbol, e] as const)), [soon]);
-  const stale = markets ? !marketsFresh(markets.generated, now) : false;
+  const stale = markets ? !marketsCurrent(markets, now) : false;
   const pre = activePreMarket(markets, now);
   const open = markets && !stale ? tickers.some((q) => q.open) : false;  // `open` is frozen at build time
   const traded = tickers.find((q) => q.lastTrade)?.lastTrade;
@@ -1269,7 +1269,7 @@ function PreMarketCard({ pre, generated }: { pre: PreMarket; generated: string }
 
 /** Home: the watchlist's biggest moves on one line and today's earnings. Hidden without a watchlist, quotes or fresh prices. */
 function MarketsStrip({ markets, earnings, hidden, now }: { markets: Markets | undefined; earnings: Earnings | undefined; hidden: string[]; now: Date }) {
-  if (!markets || !marketsFresh(markets.generated, now)) return null;
+  if (!markets || !marketsCurrent(markets, now)) return null;
   const shown = markets.tickers.filter((q) => !hidden.includes(q.symbol));
   const { moves, more } = stripMoves(shown);
   const reports = earningsToday(earnings, shown.map((q) => q.symbol), now);

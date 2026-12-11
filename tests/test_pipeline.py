@@ -298,13 +298,39 @@ def test_handler_survives_a_weather_failure(monkeypatch: pytest.MonkeyPatch) -> 
     assert [p["Key"] for p in s3.puts] == ["data/articles.json", "data/feed.json"]
 
 
+class DocsS3(FakeS3):
+    """An S3 holding data/<name>.json documents: a dict is the file, an exception is raised, a missing name is NoSuchKey."""
+
+    def __init__(self, docs: dict[str, Any] | None = None) -> None:
+        super().__init__()
+        self.docs = docs or {}
+        self.gets: list[str] = []
+
+    def get_object(self, **kw: Any) -> Any:
+        self.gets.append(kw["Key"])
+        doc = self.docs.get(kw["Key"].removeprefix("data/").removesuffix(".json"))
+        if isinstance(doc, Exception):
+            raise doc
+        if doc is None:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        return {"Body": io.BytesIO(json.dumps(doc).encode())}
+
+
+def _denied(code: str = "AccessDenied") -> ClientError:
+    return ClientError({"Error": {"Code": code}}, "GetObject")
+
+
+def _ago(**delta: float) -> str:
+    return (datetime.now(UTC) - timedelta(**delta)).isoformat(timespec="seconds")
+
+
 def test_handler_writes_the_kernel_document_and_a_kernel_failure_changes_nothing_else(monkeypatch: pytest.MonkeyPatch) -> None:
-    s3 = FakeS3()
+    s3 = DocsS3()  # no kernel.json yet: it is built
     _weather_handler_setup(monkeypatch, s3)
     monkeypatch.setattr(handler_module, "build_kernel", lambda: {"generated": "k", "rows": []})
     result = handler_module.handler({}, object())
     assert result["kernel"] == "ok" and "data/kernel.json" in [p["Key"] for p in s3.puts]
-    s3 = FakeS3()
+    s3 = DocsS3()
     _weather_handler_setup(monkeypatch, s3)
     monkeypatch.setattr(handler_module, "build_kernel", lambda: (_ for _ in ()).throw(RuntimeError("kernel.org is down")))
     result = handler_module.handler({}, object())
@@ -312,8 +338,58 @@ def test_handler_writes_the_kernel_document_and_a_kernel_failure_changes_nothing
     assert [p["Key"] for p in s3.puts] == ["data/articles.json", "data/feed.json"]
 
 
+def test_the_kernel_table_is_rebuilt_once_a_utc_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    def never() -> dict[str, Any]:
+        raise AssertionError("kernel.org must not be asked")
+
+    for previous in ({"generated": _ago(seconds=1), "rows": []}, _denied("SlowDown")):  # built today, or a storage hiccup
+        s3 = DocsS3({"kernel": previous})
+        _weather_handler_setup(monkeypatch, s3)
+        monkeypatch.setattr(handler_module, "build_kernel", never)
+        result = handler_module.handler({}, object())
+        assert result["kernel"] == "fresh" and "data/kernel.json" not in [p["Key"] for p in s3.puts]
+
+
+def test_kernel_due() -> None:
+    now = datetime(2026, 12, 11, 0, 5, tzinfo=UTC)
+    assert handler_module.kernel_due(None, now)
+    assert handler_module.kernel_due({"rows": []}, now)
+    assert handler_module.kernel_due({"generated": "nonsense"}, now)
+    assert handler_module.kernel_due({"generated": "2026-12-10T23:59:00+00:00"}, now)  # yesterday (UTC)
+    assert not handler_module.kernel_due({"generated": "2026-12-11T00:00:30+00:00"}, now)
+    assert not handler_module.kernel_due({"generated": "2026-12-10T18:30:00-06:00"}, now)  # the same instant, in Chicago
+
+
+@pytest.mark.parametrize(
+    ("hour", "minute", "error", "expected"),
+    [
+        (0, 2, _denied(), True),  # access denied: the first run of the UTC day rebuilds (a missing key without ListBucket)
+        (0, 20, _denied(), False),
+        (13, 0, _denied(), False),
+        (0, 2, _denied("SlowDown"), False),  # any other error never rebuilds
+        (0, 2, OSError("timeout"), False),
+    ],
+)
+def test_a_daily_document_that_cannot_be_read_is_rebuilt_at_most_once_a_day(
+    monkeypatch: pytest.MonkeyPatch, hour: int, minute: int, error: Exception, expected: bool
+) -> None:
+    monkeypatch.setenv("DATA_BUCKET", "bucket")
+    monkeypatch.setenv("DATA_PREFIX", "data")
+    now = datetime(2026, 12, 11, hour, minute, tzinfo=UTC)
+    assert handler_module.onthisday_needed(DocsS3({"onthisday": error}), now) is expected
+    assert handler_module.daily_needed(DocsS3({"kernel": error}), "kernel", handler_module.kernel_due, now) is expected
+
+
+def test_a_missing_daily_document_is_always_rebuilt(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATA_BUCKET", "bucket")
+    monkeypatch.setenv("DATA_PREFIX", "data")
+    now = datetime(2026, 12, 11, 13, 0, tzinfo=UTC)
+    assert handler_module.onthisday_needed(DocsS3(), now)
+    assert handler_module.daily_needed(DocsS3(), "kernel", handler_module.kernel_due, now)
+
+
 class OnThisDayS3(FakeS3):
-    """An S3 whose on-this-day file is `previous` (a dict), missing (None) or unreadable ("error")."""
+    """An S3 whose on-this-day file is `previous` (a dict), missing (None) or unreadable for now ("error": throttled)."""
 
     def __init__(self, previous: dict[str, Any] | str | None) -> None:
         super().__init__()
@@ -325,7 +401,7 @@ class OnThisDayS3(FakeS3):
         if self.previous is None:
             raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
         if self.previous == "error":
-            raise ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
+            raise ClientError({"Error": {"Code": "SlowDown"}}, "GetObject")
         return {"Body": io.BytesIO(json.dumps(self.previous).encode())}
 
 
@@ -365,6 +441,41 @@ def test_an_on_this_day_failure_changes_nothing_else(monkeypatch: pytest.MonkeyP
     result, s3 = _on_this_day_run(monkeypatch, None, down)
     assert result["status"] == "ok" and result["onthisday"] == "failed"
     assert [p["Key"] for p in s3.puts] == ["data/articles.json", "data/feed.json"]
+
+
+@pytest.mark.parametrize("generated", [_ago(minutes=26), _ago(minutes=-30), "nonsense"])
+def test_weather_is_rebuilt_when_the_last_one_is_25_minutes_old_or_undated(
+    monkeypatch: pytest.MonkeyPatch, generated: str
+) -> None:
+    s3 = DocsS3({"weather": {"generated": generated}})
+    _weather_handler_setup(monkeypatch, s3)
+    monkeypatch.setattr(handler_module, "build_weather", lambda lat, lon: {"generated": "new"})
+    assert handler_module.handler({}, object())["weather"] == "ok"
+    assert "data/weather.json" in [p["Key"] for p in s3.puts]
+
+
+@pytest.mark.parametrize("previous", [None, _denied(), OSError("timeout")])
+def test_weather_that_cannot_be_read_is_rebuilt(monkeypatch: pytest.MonkeyPatch, previous: Any) -> None:
+    s3 = DocsS3({"weather": previous} if previous else {})
+    _weather_handler_setup(monkeypatch, s3)
+    monkeypatch.setattr(handler_module, "build_weather", lambda lat, lon: {"generated": "new"})
+    assert handler_module.handler({}, object())["weather"] == "ok"
+
+
+def test_recent_weather_is_kept_and_its_alerts_still_reach_the_push_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    kept = {"generated": _ago(minutes=14), "alerts": [{"id": "w1"}], "alerts_ok": True}
+    s3 = DocsS3({"weather": kept})
+    _weather_handler_setup(monkeypatch, s3)
+
+    def never(lat: float, lon: float) -> dict[str, Any]:
+        raise AssertionError("the forecast must not be fetched")
+
+    pushed: list[Any] = []
+    monkeypatch.setattr(handler_module, "build_weather", never)
+    monkeypatch.setattr(handler_module, "notify", lambda s3, feed, started, alert_ids, weather: pushed.append(weather) or "none")
+    result = handler_module.handler({}, object())
+    assert result["weather"] == "fresh" and "data/weather.json" not in [p["Key"] for p in s3.puts]
+    assert pushed == [kept]
 
 
 def test_handler_survives_a_weather_write_failure(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -688,7 +799,13 @@ class WatchS3(FakeS3):
         super().__init__()
         self.symbols = symbols
 
+    quotes: Any = None  # the quotes file written last time (None: missing; an exception: raised)
+
     def get_object(self, **kw: Any) -> Any:
+        if kw["Key"] == f"data/{watch_name(KEY)}.json" and self.quotes is not None:
+            if isinstance(self.quotes, Exception):
+                raise self.quotes
+            return {"Body": io.BytesIO(json.dumps(self.quotes).encode())}
         if kw["Key"] != "private/watchlist.json" or self.symbols is None:
             raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
         return {"Body": io.BytesIO(json.dumps({"symbols": self.symbols}).encode())}
@@ -722,7 +839,7 @@ CLOSED = {"generated": "m", "indexes": [{"symbol": "^X", "open": False}], "ticke
 
 def test_full_run_writes_the_quotes_to_the_private_file_only(monkeypatch: pytest.MonkeyPatch) -> None:
     s3 = WatchS3(["AAA"])
-    asked = _watch_setup(monkeypatch, s3, CLOSED)  # the full run writes the quotes even when the market is closed
+    asked = _watch_setup(monkeypatch, s3, CLOSED)  # closed, but there is no quotes file yet: it is written
     monkeypatch.setattr(handler_module, "build_weather", lambda lat, lon: {"generated": "w"})
     monkeypatch.setattr(handler_module, "build_scores", lambda: {"generated": "s"})
     result = handler_module.handler({}, object())
@@ -765,11 +882,47 @@ def test_markets_run_writes_only_while_a_market_is_open(monkeypatch: pytest.Monk
     assert [p["Key"] for p in s3.puts] == [f"data/{watch_name(KEY)}.json"]  # and no feed, no other document
 
 
+CLOSED_FILE = {"generated": "m", "indexes": [], "tickers": [{"symbol": "AAA"}], "premarket": None}
+
+
 def test_markets_run_with_every_market_closed_writes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     s3 = WatchS3(["AAA"])
+    s3.quotes = CLOSED_FILE  # the closing quotes are already written
     _watch_setup(monkeypatch, s3, CLOSED)
     assert handler_module.handler({"only": "markets"}, object())["markets"] == "closed"
     assert s3.puts == []
+
+
+def test_full_run_with_every_market_closed_leaves_the_closing_quotes_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    s3 = WatchS3(["AAA"])
+    s3.quotes = CLOSED_FILE
+    _watch_setup(monkeypatch, s3, CLOSED)
+    result = handler_module.handler({}, object())
+    assert result["markets"] == "closed" and not any("watch" in p["Key"] for p in s3.puts)
+
+
+@pytest.mark.parametrize(
+    "previous",
+    [
+        None,  # no file yet
+        _denied("SlowDown"),  # unreadable: writing again is the safe side
+        "not a doc",
+        {"generated": "m", "tickers": [{"symbol": "AAA", "open": True}]},  # the first run after the close
+        {"generated": "m", "tickers": [{"symbol": "AAA"}], "premarket": {"state": "bull"}},  # a pre-market read to clear
+        {"generated": "m", "tickers": [{"symbol": "AAA"}, {"symbol": "BBB"}]},  # the list was edited
+        {"generated": "m", "tickers": "bad"},
+    ],
+)
+@pytest.mark.parametrize("event", [{}, {"only": "markets"}])
+def test_closed_market_quotes_are_written_when_the_file_is_out_of_step(
+    monkeypatch: pytest.MonkeyPatch, previous: Any, event: dict[str, Any]
+) -> None:
+    s3 = WatchS3(["AAA"])
+    s3.quotes = previous
+    _watch_setup(monkeypatch, s3, CLOSED)
+    assert handler_module.handler(event, object())["markets"] == "ok"
+    written = json.loads(next(p for p in s3.puts if "watch" in p["Key"])["Body"])
+    assert written["tickers"] == [{"symbol": "AAA"}] and written["premarket"] is None
 
 
 def test_a_markets_run_before_the_open_writes_the_premarket_read(monkeypatch: pytest.MonkeyPatch) -> None:

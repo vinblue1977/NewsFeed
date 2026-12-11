@@ -51,6 +51,8 @@ describe('isFresh', () => {
   const now = new Date('2026-11-15T19:10:00Z');
   it('is true for recent scores and false for old, future or unreadable ones', () => {
     expect(isFresh('2026-11-15T19:00:00Z', now)).toBe(true);
+    expect(isFresh('2026-11-15T18:31:00Z', now)).toBe(true);  // 39 minutes: a 30-minute overnight run can be late
+    expect(isFresh('2026-11-15T18:20:00Z', now)).toBe(false);
     expect(isFresh('2026-11-15T18:00:00Z', now)).toBe(false);
     expect(isFresh('2026-11-16T19:00:00Z', now)).toBe(false);
     expect(isFresh('nope', now)).toBe(false);

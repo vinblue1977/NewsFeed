@@ -53,8 +53,11 @@ def test_buckets_are_private() -> None:
 
 def test_ingest_runs_on_a_schedule() -> None:
     template = _synthesized(ACCOUNT)[1]
-    template.has_resource_properties("AWS::Events::Rule", {"ScheduleExpression": "cron(0/15 * * * ? *)"})
-    for hours in ("3-10", "8-21"):  # quotes every 5 minutes while an exchange may be open (US from 4 AM Eastern), weekdays only
+    # every 15 minutes by day, every 30 overnight (06:00-11:59 UTC is midnight to 5:59 AM Chicago standard time)
+    template.has_resource_properties("AWS::Events::Rule", {"ScheduleExpression": "cron(0/15 0-5,12-23 * * ? *)"})
+    template.has_resource_properties("AWS::Events::Rule", {"ScheduleExpression": "cron(0/30 6-11 * * ? *)"})
+    # quotes every 5 minutes while an exchange may be open (US from 4 AM Eastern), weekdays only, each slot by one rule only
+    for hours in ("3-7", "8-21"):
         template.has_resource_properties(
             "AWS::Events::Rule", {"ScheduleExpression": f"cron(0/5 {hours} ? * MON-FRI *)", "Targets": Match.any_value()}
         )
@@ -236,9 +239,19 @@ def test_ingest_can_read_back_only_the_feed_the_watchlist_and_the_private_files(
         for stmt in statements
         for r in (stmt["Resource"] if isinstance(stmt["Resource"], list) else [stmt["Resource"]])
     )
-    # bucket ARN + exact keys; the wildcards are the private earnings and push-state files, whose names are hashes of a secret
-    # unknown at deploy time
-    assert keys == ["/data/earn-*", "/data/feed.json", "/data/push-*", "/data/schedule.json", "/private/watchlist.json"]
+    # bucket ARN + exact keys; the wildcards are the private earnings, push-state and quotes files, whose names are hashes of a
+    # secret unknown at deploy time. onthisday.json must be here: without it every run was denied and the file never rebuilt.
+    assert keys == [
+        "/data/earn-*",
+        "/data/feed.json",
+        "/data/kernel.json",
+        "/data/onthisday.json",
+        "/data/push-*",
+        "/data/schedule.json",
+        "/data/watch-*",
+        "/data/weather.json",
+        "/private/watchlist.json",
+    ]
 
 
 def test_ingest_can_read_exactly_the_location_and_the_finnhub_parameters() -> None:

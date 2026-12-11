@@ -6,7 +6,7 @@ import os
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import boto3
@@ -34,6 +34,7 @@ from ingest.weather import build_weather
 logger = logging.getLogger()
 PICTURE_CUTOFF_SECONDS = 50  # past this, no new pictures are fetched (the Lambda timeout is 90 s)
 PUSH_CUTOFF_SECONDS = 70  # past this, no notifications are sent (a push may take 5 s per message)
+WEATHER_EVERY = timedelta(minutes=25)  # the forecast is rebuilt when the last one is this old: every other 15-minute run
 
 
 def previous_state(s3: Any) -> tuple[dict[str, str], dict[str, str], dict[str, int]]:
@@ -132,9 +133,29 @@ def run_markets(s3: Any, location: dict[str, Any], force: bool = False) -> dict[
     doc, is_open = watch_doc(soft("markets", lambda: build_markets(symbols)))
     if doc is None:
         return {"status": "ok", "markets": "failed"}
-    if not is_open and not doc.get("premarket") and not force:  # before the open there is still the pre-market read to write
+    if not force and not quotes_due(s3, key, doc, is_open):
         return {"status": "ok", "markets": "closed"}
     return {"status": "ok", "markets": write_doc(s3, watch_name(key), doc)}
+
+
+def quotes_due(s3: Any, key: str, doc: dict[str, Any], is_open: bool) -> bool:
+    """Whether to write the quotes: a market is open or there is a pre-market read (before the open). While every market is
+    closed, only if the file on hand is missing or unreadable, still says a market is open or has a pre-market read (the first
+    run after the close writes the closing quotes once), or holds other symbols (the watchlist was edited). Otherwise the
+    closing quotes stay as they are, and nights and weekends cost no writes."""
+    if is_open or doc.get("premarket"):
+        return True
+    try:
+        previous = read_doc(s3, watch_name(key))
+    except Exception:  # noqa: BLE001  (writing a closed market's quotes again costs a write; skipping could leave wrong ones)
+        logger.exception("could not read the quotes file; writing it")
+        return True
+    if not isinstance(previous, dict) or not isinstance(previous.get("tickers"), list) or previous.get("premarket"):
+        return True
+    before = previous["tickers"]
+    if any(not isinstance(q, dict) or q.get("open") for q in before):
+        return True
+    return sorted(str(q.get("symbol")) for q in before) != sorted(str(q.get("symbol")) for q in doc["tickers"])
 
 
 def read_doc(s3: Any, name: str) -> Any:
@@ -176,15 +197,59 @@ def schedule_needed(s3: Any) -> bool:
     return schedule_is_due(previous)
 
 
-def onthisday_needed(s3: Any) -> bool:
-    """Whether to fetch the on-this-day facts: they are missing or built for another day. A file that cannot be read means no,
-    so a storage hiccup does not turn into Wikipedia requests on every run."""
+def daily_needed(s3: Any, name: str, is_due: Callable[[Any], bool], now: datetime | None = None) -> bool:
+    """Whether to rebuild data/<name>.json, a document built once a UTC day: `is_due(previous)` (None when it is missing). A
+    file that may not be read (access denied) is rebuilt by the first run of each UTC day only, so it still changes daily
+    while its source is asked about once a day; any other read error (throttling, an outage) means no, so a storage hiccup
+    does not turn into outside requests on every run."""
     try:
-        previous = read_doc(s3, "onthisday")
-    except Exception:  # noqa: BLE001
-        logger.exception("could not read the on-this-day file; not rebuilding it this run")
+        previous = read_doc(s3, name)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == "AccessDenied":
+            now = now or datetime.now(UTC)
+            first = now.hour == 0 and now.minute < 15  # the 00:00 UTC run (a run starts within seconds of its time)
+            logger.exception("%s.json: access denied; %s", name, "rebuilding it" if first else "not rebuilding it this run")
+            return first
+        logger.exception("could not read %s.json; not rebuilding it this run", name)
         return False
-    return onthisday_is_due(previous)
+    except Exception:  # noqa: BLE001
+        logger.exception("could not read %s.json; not rebuilding it this run", name)
+        return False
+    return is_due(previous)
+
+
+def onthisday_needed(s3: Any, now: datetime | None = None) -> bool:
+    """Whether to fetch the on-this-day facts: they are missing or built for another UTC day (see daily_needed)."""
+    return daily_needed(s3, "onthisday", onthisday_is_due, now)
+
+
+def kernel_due(previous: Any, now: datetime | None = None) -> bool:
+    """Whether to read kernel.org again: there is no readable table, or it was built on another UTC day (the releases change
+    every few days; the app hides a table older than a week)."""
+    try:
+        built = datetime.fromisoformat(previous["generated"]).astimezone(UTC).date()
+    except KeyError, TypeError, ValueError:
+        return True
+    return built != (now or datetime.now(UTC)).date()
+
+
+def kernel_needed(s3: Any) -> bool:
+    """Whether to rebuild the kernel table: once a UTC day (see daily_needed)."""
+    return daily_needed(s3, "kernel", kernel_due)
+
+
+def previous_weather(s3: Any, now: datetime | None = None) -> tuple[bool, dict[str, Any] | None]:
+    """(whether to rebuild the weather, the last forecast if it is kept). It is rebuilt when the last one is WEATHER_EVERY old
+    (the app trusts a forecast for 3 hours), and whenever it cannot be read or dated: the weather matters more than a write."""
+    try:
+        previous = read_doc(s3, "weather")
+        age = (now or datetime.now(UTC)) - datetime.fromisoformat(previous["generated"])
+    except Exception:  # noqa: BLE001  (missing, unreadable, undated: build a new one)
+        logger.warning("could not read the last weather file; rebuilding it", exc_info=True)
+        return True, None
+    if age >= WEATHER_EVERY or age < -WEATHER_EVERY:  # a date in the future is a bad clock: rebuild
+        return True, None
+    return False, previous
 
 
 def write_doc(s3: Any, name: str, doc: dict[str, Any] | None) -> str:
@@ -260,8 +325,9 @@ def send_push_test() -> str:
 
 
 def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
-    """EventBridge entry point. Writes data/feed.json (kept as is if more than half the sources failed), plus weather.json,
-    scores.json, kernel.json, onthisday.json and the private watchlist quotes. Those are fetched alongside the feed and
+    """EventBridge entry point. Writes data/feed.json (kept as is if more than half the sources failed), plus weather.json
+    (every 30 minutes), scores.json, kernel.json and onthisday.json (once a day) and the private watchlist quotes (while a market
+    is open, and once after it closes). Those are fetched alongside the feed and
     written even when the feed run is rejected, so none of them holds up another."""
     started = time.monotonic()
     if event.get("only") == "push-test":  # by hand only: one test message, nothing else runs
@@ -275,11 +341,12 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
     watch_key = location.get("watch_key")
     symbols = saved_symbols(s3, watch_key) or []
     pool = ThreadPoolExecutor(max_workers=7)
-    side = {
-        "weather": pool.submit(soft, "weather", lambda: build_weather(location["lat"], location["lon"])),
-        "scores": pool.submit(soft, "scores", build_scores),
-        "kernel": pool.submit(soft, "kernel", build_kernel),
-    }
+    side = {"scores": pool.submit(soft, "scores", build_scores)}
+    weather_due, weather_kept = previous_weather(s3)
+    if weather_due:  # every 30 minutes
+        side["weather"] = pool.submit(soft, "weather", lambda: build_weather(location["lat"], location["lon"]))
+    if kernel_needed(s3):  # once a day
+        side["kernel"] = pool.submit(soft, "kernel", build_kernel)
     if onthisday_needed(s3):  # once a day
         side["onthisday"] = pool.submit(soft, "onthisday", build_onthisday)
     if watch_key and symbols:  # no watchlist, no quotes to fetch
@@ -328,9 +395,9 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
         )
     finally:
         docs = {name: future.result() for name, future in side.items()}
-        weather_doc = docs.get("weather")
+        weather_doc = docs.get("weather") if weather_due else weather_kept  # the alerts are pushed from the kept one too
         earnings = docs.pop("earnings", None)
-        watch, _ = watch_doc(docs.pop("markets", None))  # no public markets file: the quotes go to one only you can name
+        watch, is_open = watch_doc(docs.pop("markets", None))  # no public markets file: the quotes go to one only you can name
         statuses = {name: write_doc(s3, name, doc) for name, doc in docs.items()}
         if not (watch_key and symbols):
             statuses["earnings"] = "skipped"
@@ -343,9 +410,17 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
             statuses["earnings"] = (
                 "fresh" if not earnings_due else "superseded" if edited else write_doc(s3, earnings_name(watch_key), earnings)
             )
-            statuses["markets"] = "superseded" if edited else write_doc(s3, watch_name(watch_key), watch)
+            statuses["markets"] = (
+                "superseded"
+                if edited
+                else "closed"
+                if watch is not None and not quotes_due(s3, watch_key, watch, is_open)
+                else write_doc(s3, watch_name(watch_key), watch)
+            )
         statuses.setdefault("schedule", "fresh")  # not rebuilt this run
         statuses.setdefault("onthisday", "fresh")
+        statuses.setdefault("weather", "fresh")
+        statuses.setdefault("kernel", "fresh")
         pool.shutdown(wait=False)
     push_status = notify(s3, feed, started, alert_ids, weather_doc)  # only reached when the feed was written
     return {
