@@ -206,7 +206,7 @@ button.wx-top:focus-visible { outline: 2px solid currentColor; outline-offset: 4
 .srow .mv button { width: 44px; height: 44px; border: 0; border-radius: 10px; background: var(--chip); color: var(--text); font-size: 18px; }
 .srow .mv button[aria-disabled=true] { opacity: .35; }
 .set.inner { margin: 0 -14px; border: 0; border-radius: 0; background: none; }
-.pull { position: fixed; top: 0; left: 50%; margin: -32px 0 0 -16px; width: 32px; height: 32px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--text); z-index: 5; pointer-events: none; }
+.pull { position: fixed; top: env(safe-area-inset-top); left: 50%; margin: -32px 0 0 -16px; width: 32px; height: 32px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--text); z-index: 5; pointer-events: none; }
 .pull.spin span { animation: pull-spin .8s linear infinite; }
 @keyframes pull-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .pull.spin span { animation: none; } }
