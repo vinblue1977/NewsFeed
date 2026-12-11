@@ -644,7 +644,7 @@ def test_previous_state_reads_the_last_feed_and_fails_soft(monkeypatch: pytest.M
 
     class Body:
         def read(self) -> bytes:
-            return json.dumps({"items": [{"id": "a", "cluster": "c1"}, {"id": "b"}]}).encode()
+            return json.dumps({"items": [{"id": "a", "cluster": "c1"}, {"id": "b", "nopic": 1}]}).encode()
 
     class Reader:
         def get_object(self, **kw: Any) -> dict[str, Any]:
@@ -655,8 +655,8 @@ def test_previous_state_reads_the_last_feed_and_fails_soft(monkeypatch: pytest.M
         def get_object(self, **kw: Any) -> None:
             raise OSError("no such key")
 
-    assert handler_module.previous_state(Reader()) == ({"a": "c1"}, {})
-    assert handler_module.previous_state(Broken()) == ({}, {})
+    assert handler_module.previous_state(Reader()) == ({"a": "c1"}, {}, {"b": 1})
+    assert handler_module.previous_state(Broken()) == ({}, {}, {})
 
 
 def test_a_clustering_failure_still_writes_the_feed(monkeypatch: pytest.MonkeyPatch) -> None:

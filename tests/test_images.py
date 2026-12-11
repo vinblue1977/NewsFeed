@@ -11,9 +11,9 @@ from ingest.sources import Source
 
 AT = chr(64)  # kept out of literals so the privacy guard does not read a URL with userinfo as an email
 SRC = Source("t", "Test", "https://example.com/feed", "us")
-JPEG = b"\xff\xd8\xff\xe0" + b"0" * 100
-PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 100
-WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"0" * 100
+JPEG = b"\xff\xd8\xff\xe0" + b"0" * 2000
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 2000
+WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"0" * 2000
 
 
 def feed(entry: str) -> bytes:
@@ -21,6 +21,11 @@ def feed(entry: str) -> bytes:
         '<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><item><title>T</title>'
         f"<link>https://example.com/a</link><pubDate>Fri, 13 Nov 2026 12:00:00 GMT</pubDate>{entry}</item></channel></rss>"
     ).encode()
+
+
+@pytest.fixture(autouse=True)
+def fresh_container() -> None:
+    images._STORED.clear()  # each test starts as a cold Lambda container
 
 
 def image_of(entry: str) -> str | None:
@@ -239,3 +244,142 @@ def test_a_busy_group_cannot_use_up_the_pictures_of_a_run() -> None:
     chosen = [i["id"] for i in _fair_share(busy + quiet, 6)]
     assert chosen[:3] == ["h0", "s1", "t1"] and {"s1", "s2", "t1"} <= set(chosen) and len(chosen) == 6
     assert _fair_share([], 5) == []
+
+
+@pytest.mark.parametrize(
+    ("url", "copy"),
+    [
+        (
+            "https://cdn.mos.cms.futurecdn.net/abc-1920-80.png",
+            "https://cdn.mos.cms.futurecdn.net/abc-1024-80.png",
+        ),
+        (
+            "https://a57.foxnews.com/static.foxnews.com/foxnews.com/content/uploads/2026/12/931/523/x.png?ve=1&tl=1",
+            "https://a57.foxnews.com/static.foxnews.com/foxnews.com/content/uploads/2026/12/640/360/x.png?ve=1&tl=1",
+        ),
+        (
+            "https://www.hindustantimes.com/ht-img/img/2026/12/11/1600x900/logo/a_b.jpg",
+            "https://www.hindustantimes.com/ht-img/img/2026/12/11/550x309/a_b.jpg",
+        ),
+        (
+            "https://www.livemint.com/lm-img/img/2026/12/11/1600x900/logo/a.png",
+            "https://www.livemint.com/lm-img/img/2026/12/11/600x338/a.png",
+        ),
+        (
+            "https://media-cldnry.s-nbcnews.com/image/upload/t_fit_1500w/rockcms/2026-12/a.jpg",
+            "https://media-cldnry.s-nbcnews.com/image/upload/t_focal-760x428,f_auto,q_auto:best/rockcms/2026-12/a.jpg",
+        ),
+        (
+            "https://th-i.thgim.com/public/x/article1.ece/alternates/LANDSCAPE_1200/a.jpeg",
+            "https://th-i.thgim.com/public/x/article1.ece/alternates/LANDSCAPE_615/a.jpeg",
+        ),
+        (
+            "https://p.imgci.com/db/PICTURES/CMS/411600/411625.jpg",
+            "https://img1.hscicdn.com/image/upload/f_auto,t_ds_w_800/lsci/db/PICTURES/CMS/411600/411625.jpg",
+        ),
+        ("https://images.indianexpress.com/2026/12/a.jpg", "https://images.indianexpress.com/2026/12/a.jpg?w=800"),
+        (
+            "https://9to5mac.com/wp-content/uploads/sites/6/a.jpg?quality=82&strip=all&w=1600",
+            "https://9to5mac.com/wp-content/uploads/sites/6/a.jpg?quality=82&strip=all&w=800",
+        ),
+        ("https://i0.wp.com/x.example/wp-content/uploads/a.webp?resize=406%2C232", None),  # already a sized copy
+        ("https://cdn.mos.cms.futurecdn.net/abc-1024-80.jpg", None),  # already small enough
+        ("https://i.example/a.jpg", None),
+    ],
+)
+def test_smaller_asks_a_known_cdn_for_a_phone_sized_copy(url: str, copy: str | None) -> None:
+    assert images.smaller(url) == copy
+
+
+def test_fetch_tries_the_smaller_copy_first_and_falls_back_to_the_original(monkeypatch: pytest.MonkeyPatch, public: None) -> None:
+    asked: list[str] = []
+
+    def open_(req: Any, timeout: float) -> Resp:
+        asked.append(req.full_url)
+        if "w=800" in req.full_url:
+            raise OSError("404")
+        return Resp(JPEG)
+
+    monkeypatch.setattr(images._OPENER, "open", open_)
+    assert fetch_image("https://images.indianexpress.com/a.jpg") == (JPEG, "jpg")
+    assert asked == ["https://images.indianexpress.com/a.jpg?w=800", "https://images.indianexpress.com/a.jpg"]
+    monkeypatch.setattr(images._OPENER, "open", lambda req, timeout: Resp(WEBP))
+    assert fetch_image("https://images.indianexpress.com/a.jpg") == (WEBP, "webp")
+
+
+def test_a_tiny_image_is_a_pixel_not_a_picture(monkeypatch: pytest.MonkeyPatch, public: None) -> None:
+    monkeypatch.setattr(images._OPENER, "open", lambda req, timeout: Resp(b"\x89PNG\r\n\x1a\n" + b"0" * 60))
+    with pytest.raises(ImageError, match="too small"):
+        fetch_image("https://i.example/pixel")
+
+
+def test_known_images_skips_a_borrowed_picture_and_known_misses_reads_the_counts() -> None:
+    rows = [
+        {"id": "a" * 16, "img": "a" * 16 + ".jpg", "nopic": 1},
+        {"id": "b" * 16, "img": "a" * 16 + ".jpg"},  # a lead showing another story's picture
+        {"id": "c", "nopic": 2},
+        {"id": "d", "nopic": True},
+        {"id": "e", "nopic": 9},
+        {"id": "f", "nopic": "1"},
+        "x",
+    ]
+    assert known_images(rows) == {"a" * 16: "a" * 16 + ".jpg"}
+    assert images.known_misses(rows) == {"a" * 16: 1, "c": 2}
+
+
+def test_failures_are_counted_and_a_story_that_failed_twice_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+
+    def fetch(url: str) -> tuple[bytes, str]:
+        seen.append(url)
+        raise ImageError("nope")
+
+    monkeypatch.setattr(images, "fetch_image", fetch)
+    rows = [item("a" * 16, "https://i.example/a"), item("b" * 16, "https://i.example/b"), item("c" * 16, None)]
+    rows[2]["_nopic"] = True  # its page was read this run and named nothing
+    misses = {"a" * 16: 1, "b" * 16: images.MAX_TRIES}
+    assert attach_images(S3(), "bucket", "data", rows, {}, misses=misses) == 0
+    assert seen == ["https://i.example/a"]
+    assert [r.get("nopic") for r in rows] == [2, 2, 1]
+    assert all("_nopic" not in r and "_image" not in r for r in rows)
+
+
+def test_leads_of_several_source_stories_are_fetched_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(images, "fetch_image", lambda url: (seen.append(url), (JPEG, "jpg"))[1])
+    monkeypatch.setattr(images, "MAX_PER_RUN", 2)
+    monkeypatch.setattr(images, "WORKERS", 1)
+    rows = [item(f"{n:016x}", f"https://i.example/{n}") for n in range(5)]
+    assert attach_images(S3(), "bucket", "data", rows, {}, first=[f"{4:016x}"]) == 2
+    assert seen == ["https://i.example/4", "https://i.example/0"]
+
+
+def test_a_lead_without_a_picture_shows_the_newest_one_of_its_story() -> None:
+    rows = [
+        {"id": "lead", "published": "3"},
+        {"id": "old", "published": "1", "img": "o.jpg"},
+        {"id": "new", "published": "2", "img": "n.jpg"},
+        {"id": "own", "published": "3", "img": "own.jpg"},
+        {"id": "solo", "published": "3"},
+    ]
+    clusters = [
+        {"lead": "lead", "items": ["lead", "old", "new", "gone"]},
+        {"lead": "own", "items": ["own", "old"]},
+        {"lead": "solo", "items": ["solo"]},
+        {"lead": "missing", "items": ["old"]},
+    ]
+    assert images.share_cluster_pictures(rows, clusters) == 1
+    assert rows[0]["img"] == "n.jpg" and rows[3]["img"] == "own.jpg" and "img" not in rows[4]
+
+
+def test_a_story_that_drops_out_of_one_feed_and_comes_back_is_not_fetched_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(images, "fetch_image", lambda url: (seen.append(url), (JPEG, "jpg"))[1])
+    s3 = S3()
+    assert attach_images(s3, "bucket", "data", [item("a" * 16)], {}) == 1
+    back = [item("a" * 16)]
+    assert attach_images(s3, "bucket", "data", back, {}) == 0  # not in the last feed, but this container stored it
+    assert back[0]["img"] == "a" * 16 + ".jpg" and len(seen) == 1 and len(s3.puts) == 1
+    monkeypatch.setattr(images.time, "time", lambda: 10**12)  # long after: the bucket may have expired it
+    again = [item("a" * 16)]
+    assert attach_images(s3, "bucket", "data", again, {}) == 1 and len(seen) == 2
