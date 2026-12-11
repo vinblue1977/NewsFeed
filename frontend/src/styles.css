@@ -210,6 +210,11 @@ button.wx-top:focus-visible { outline: 2px solid currentColor; outline-offset: 4
 .pull.spin span { animation: pull-spin .8s linear infinite; }
 @keyframes pull-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .pull.spin span { animation: none; } }
+.pullnote { position: fixed; top: calc(env(safe-area-inset-top) + 6px); left: 0; right: 0; display: flex; justify-content: center; z-index: 6; pointer-events: none; }  /* where the spinner was: a pill over the top of the page for two seconds */
+.pullnote span { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 6px 14px; font-size: 13px; color: var(--muted); box-shadow: 0 2px 8px rgba(0, 0, 0, .4); animation: pullnote-in .2s ease-out; }
+.pullnote span.bad { color: var(--warn-text); }
+@keyframes pullnote-in { from { opacity: 0; transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .pullnote span { animation: none; } }
 .qprice { padding: 4px 16px 0; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .qprice b { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .gr { margin: 0 16px 10px; padding: 14px; background: var(--card-bg); border: 1px solid var(--line); border-radius: 12px; }
