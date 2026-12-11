@@ -44,11 +44,13 @@ MIN_FEED = 200  # items needed before rarity means anything; a smaller batch is 
 W_FLOOR = 0.3  # a plain match also needs this share of the pair's combined weight in common: a template ("2 dead in a
 # shooting at X") shares many common words while the rare ones, the place, differ
 W_SHARED = 2.7  # second chance for headlines in different words: the shared words must weigh this much (about four rare ones),
-W_CONTAINMENT = 0.4  # and make up this share of the lighter headline's weight,
+W_CONTAINMENT = 0.45  # and make up this share of the lighter headline's weight,
 W_CONTAINMENT_SHORT = 0.5  # the share needed instead with one shared word fewer
 W_EVIDENCE = 5  # with this many shared words (a rare number counts twice), or one fewer and half of the lighter headline's weight
 W_RARE_NUMBER = 0.8  # a number this rare in the feed (a count, a score) is as good as two shared words
 W_WINDOW = timedelta(hours=12)  # the second chance only applies to headlines published this close together
+SUPPORT = 2  # members of a cluster that must match an item before a second-chance match lets it join
+FUSE_TWINS = 2  # members of each cluster the item must be a near-twin of, so one headline alone cannot join two stories
 FUSE_SCORE = 0.6  # a headline this close to a member of each of two clusters means they are one story: fuse them
 
 _STOPWORDS = frozenset(
@@ -163,7 +165,7 @@ def _score(
             (evidence >= W_EVIDENCE and w_contained >= W_CONTAINMENT)
             or (evidence >= W_EVIDENCE - 1 and w_contained >= W_CONTAINMENT_SHORT)
         ):
-            return w_contained * JACCARD  # ranks below an unweighted match
+            return w_contained * (JACCARD - 0.01)  # ranks below an unweighted match
     return contained if video and shared >= VIDEO_SHARED and contained >= VIDEO_CONTAINMENT else 0.0
 
 
@@ -174,6 +176,7 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
     """
     toks = [tokens(i["title"]) for i in items]
     videos = [is_video(i) for i in items]
+    soft = [soft_lead(i) for i in items]  # an archive clip, live blog or opinion piece joins a story only on a plain match
     stamps = [datetime.fromisoformat(i["published"]) for i in items]
     docs = Counter(word for t in toks for word in t)  # in how many headlines each word appears
     # 0..1, rare words weigh more; a small batch says nothing about which words are rare, so it has no weights.
@@ -188,19 +191,21 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
     for n in range(len(items)):
         overlap = Counter(c for word in toks[n] for c in index[word])
         scores: dict[int, float] = {}
+        twins: dict[int, int] = {}  # cluster -> members this item is a near-twin of
         for c, count in overlap.items():
             if count < MIN_SHARED:
                 continue  # cheap necessary condition first
             # Loosely only between a video and an article: a video already in a story must not bridge it to another one.
             loose = videos[n] or all(videos[m] for m in members[c])
-            score = max(
-                (
-                    _score(toks[n], toks[m], loose, weight, abs(stamps[m] - stamps[n]) <= W_WINDOW)
-                    for m in members[c]
-                    if abs(stamps[m] - stamps[n]) <= WINDOW
-                ),
-                default=0.0,
-            )
+            member_scores = [
+                _score(toks[n], toks[m], loose, None if soft[n] or soft[m] else weight, abs(stamps[m] - stamps[n]) <= W_WINDOW)
+                for m in members[c]
+                if abs(stamps[m] - stamps[n]) <= WINDOW
+            ]
+            score = max(member_scores, default=0.0)
+            twins[c] = sum(s >= FUSE_SCORE for s in member_scores)
+            if score < JACCARD and len(members[c]) > 1 and sum(s > 0 for s in member_scores) < SUPPORT:
+                continue  # a second-chance match alone is not enough to join a story of two or more: two members must agree
             # Unless it is a near-twin of a member, the item must also share words with the cluster's first item.
             if (score >= FUSE_SCORE and not videos[n]) or (
                 score > 0 and any(len(toks[n] & toks[a]) >= ANCHOR_SHARED for a in anchors[c])
@@ -209,8 +214,8 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
         if scores:
             best = max(scores, key=lambda c: (scores[c], -c))
             # A near-twin of a member in each of two clusters: they were split only by the order the items arrived in.
-            fuse = not videos[n] and scores[best] >= FUSE_SCORE
-            for other in sorted(c for c, score in scores.items() if fuse and c != best and score >= FUSE_SCORE):
+            fuse = not videos[n] and twins[best] >= FUSE_TWINS
+            for other in sorted(c for c, score in scores.items() if fuse and c != best and twins[c] >= FUSE_TWINS):
                 for m in members[other]:
                     for word in toks[m]:
                         index[word].discard(other)

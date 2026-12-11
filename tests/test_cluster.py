@@ -368,3 +368,55 @@ def test_a_second_chance_match_needs_headlines_close_in_time() -> None:
 
 def test_a_phrase_is_replaced_only_as_a_whole_word() -> None:
     assert tokens("German city of Dresden") == {"german", "city", "dresden"}
+
+
+def test_a_headline_that_twins_two_members_of_each_cluster_fuses_them() -> None:
+    assert stories(
+        "quorra velmex tarnish brolly",
+        "quorra velmex tarnish brolly zinfan",
+        "plinth garotte mondial yeoman",
+        "plinth garotte mondial yeoman sconce",
+        "quorra velmex tarnish brolly zinfan plinth garotte mondial yeoman sconce",
+    ) == [["t0", "t1", "t2", "t3", "t4"]]
+
+
+def test_a_headline_that_twins_only_one_member_of_each_cluster_does_not_chain_them() -> None:
+    # The last headline is a near-twin of "quorra..." and of "plinth..." but of nothing else in their clusters.
+    assert stories(
+        "quorra velmex tarnish brolly",
+        "quorra velmex tarnish lumen skiff drogue",
+        "plinth garotte mondial yeoman",
+        "plinth garotte mondial wicket faro nacre",
+        "quorra velmex tarnish brolly plinth garotte mondial yeoman",
+    ) == [["t0", "t1", "t4"], ["t2", "t3"]]
+
+
+def test_a_headline_about_two_events_does_not_chain_two_stories() -> None:
+    ctx = tuple(f"Russia strikes Ukraine again, day {i}" for i in range(10))
+    groups = stories(
+        "Russian strike on bus kills 20 in Zaporizhzhia",
+        "Russian strike on Zaporizhzhia bus kills at least 25",
+        "Kyiv car bomb kills senior general and three others",
+        "Car bomb in Kyiv kills senior military commander",
+        "Russian strike on Ukraine bus kills 20 as senior general dies in Kyiv car bombing",
+        context=ctx,
+    )
+    assert ["t0", "t1", "t2", "t3"] not in groups and not any({"t0", "t2"} <= set(g) for g in groups)
+
+
+def test_an_archive_clip_or_video_joins_only_on_a_plain_match() -> None:
+    # Different words, same subject: a normal pair would join on rare shared words, an archive piece does not.
+    ctx = tuple(f"Singer news, week {i}" for i in range(10))
+    assert stories(
+        "Don McLean, singer-songwriter behind 'American Pie,' dies at 81",
+        "From the archives: Don McLean on writing 'American Pie'",
+        context=ctx,
+    ) == [["t0"], ["t1"]]
+
+
+def test_a_second_chance_match_needs_two_members_to_join_a_cluster_of_two() -> None:
+    p1 = "quorra velmex tarnish brolly zinfan plinth"
+    p2 = "tarnish brolly zinfan plinth garotte"  # a plain match of p1, and shares only two words with the third
+    third = "quorra velmex tarnish brolly mondial yeoman sconce wicket faro"  # a second-chance match of p1 alone
+    assert stories(p1, third) == [["t0", "t1"]]
+    assert stories(p1, p2, third) == [["t0", "t1"], ["t2"]]
