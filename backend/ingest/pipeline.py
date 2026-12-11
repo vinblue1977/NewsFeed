@@ -11,7 +11,7 @@ from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit, urlunspli
 
 from ingest.feeds import FeedError, fetch, parse_feed
 from ingest.filters import block_reason
-from ingest.sources import POLITICS_RE, Source
+from ingest.sources import NOT_POLITICS_RE, POLITICS_RE, Source
 
 MAX_AGE = timedelta(hours=72)
 MAX_AGE_LOCAL = timedelta(days=7)  # a suburb has few stories a day, so Local keeps a week (its Earlier section shows them)
@@ -206,6 +206,7 @@ def collect(
     results = [f.result() if f.done() else (source, [], "timed out") for source, f in futures]
 
     politics = re.compile(POLITICS_RE, re.IGNORECASE)
+    not_politics = re.compile(NOT_POLITICS_RE, re.IGNORECASE)
     items: dict[str, dict[str, Any]] = {}
     by_headline: dict[tuple[str, str], dict[str, Any]] = {}
     by_id: dict[str, dict[str, Any]] = {}
@@ -252,6 +253,14 @@ def collect(
                 moved.add(item["id"])
             if item["topic"] == "us" and not item.get("subtopic") and politics.search(item["title"]):
                 item["subtopic"] = "politics"  # a politics story from a general US feed still lands in the politics sections
+            title = item["title"]
+            if (
+                item["topic"] == "us"
+                and item.get("subtopic") == "politics"
+                and not_politics.search(title)
+                and not politics.search(title)
+            ):
+                item.pop("subtopic")  # a sports or entertainment story a politics feed filed under its section: a plain US story
             key = _dedupe_key(item["url"])
             same_headline = (item["source"].lower(), item["title"].lower())  # a direct feed and Google News carry one story
             # The same id under another URL: a publisher that lists a story twice, once at its old address (feeds.story_key).

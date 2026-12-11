@@ -1401,6 +1401,41 @@ def test_a_mixed_publisher_keeps_only_politics_stories() -> None:
     assert status["mix2"]["filtered"] == 1
 
 
+def test_a_sports_story_in_a_politics_feed_does_not_get_the_politics_subtopic() -> None:
+    docs = {
+        "https://a.example/p": rss(
+            ("Vikings defense meets the moment again", "https://a.example/P/vikings-1", "", POLITICS_WHEN),
+            ("Former UFC fighters charged in a fight-rigging scheme", "https://a.example/P/ufc-2", "", POLITICS_WHEN),
+            ("Senate passes the NFL antitrust bill", "https://a.example/P/nfl-3", "", POLITICS_WHEN),
+            ("House vote on college sports overhaul fails", "https://a.example/P/ncaa-4", "", POLITICS_WHEN),
+            ("Democrats seek hearings on a fentanyl shipment", "https://a.example/P/dea-5", "", POLITICS_WHEN),
+        )
+    }
+    feed = Source("pol2", "Site", "https://a.example/p", "us", "politics")
+    items, _ = collect([feed], now=NOW, fetcher=docs.__getitem__)
+    got = {i["title"]: i.get("subtopic") for i in items}
+    assert got["Vikings defense meets the moment again"] is None  # still a US story, not US Politics
+    assert got["Former UFC fighters charged in a fight-rigging scheme"] is None
+    assert got["Senate passes the NFL antitrust bill"] == "politics"  # a politics word keeps it in
+    assert got["House vote on college sports overhaul fails"] == "politics"  # no league word: kept
+    assert got["Democrats seek hearings on a fentanyl shipment"] == "politics"
+
+
+def test_the_not_politics_words_match_sports_and_entertainment_only() -> None:
+    from ingest.sources import NOT_POLITICS_RE
+
+    for title in ["Vikings beat the Patriots", "NBA star pleads guilty", "Box office: a new film opens"]:
+        assert re.search(NOT_POLITICS_RE, title, re.IGNORECASE), title
+    for title in [
+        "Senate passes the budget bill",
+        "Judge halts a transgender sports ban",
+        "Supreme Court weighs deportations",
+        "Pritzker lobbies for the Olympics bid",
+        "Gov. Brown signs the Cubs stadium bill",
+    ]:
+        assert not re.search(NOT_POLITICS_RE, title, re.IGNORECASE), title
+
+
 def test_chicago_stories_are_not_place_filtered() -> None:
     docs = {"https://a.example/c": rss(("CTA announces winter service changes", "https://a.example/c/1", "", POLITICS_WHEN))}
     feed = Source("chi", "Site", "https://a.example/c", "chicago")

@@ -65,6 +65,16 @@ POLITICS_RE = (
 )
 
 
+# Sports and entertainment words. A politics feed is tagged `politics` wholesale, but a wire story is filed under the feed's
+# section, not its subject (ABC files an NFL game recap under /Politics/), so a headline with these words and none of
+# POLITICS_RE's is not politics. Leagues, sports terms and a few team names that mean nothing else; a word that is also a place, a
+# name or a bid (Olympics, Browns, Cubs) would demote real stories, so it is left out. A miss stays as it was.
+NOT_POLITICS_RE = (
+    r"\b(NFL|NBA|WNBA|MLB|NHL|MLS|NCAA|UFC|MMA|NASCAR|Super Bowl|World Series|Stanley Cup|March Madness|playoffs?"
+    r"|quarterbacks?|linebackers?|touchdowns?|Vikings|Steelers|Seahawks|49ers|Buccaneers|Bengals|box office)\b"
+)
+
+
 # Words that mark a South Indian film story: the industries and languages, the big studios and the best-known stars and
 # directors. The Hindu's movie feed mixes Hindi, Hollywood and South news, so it is narrowed to what matches. Rough by
 # design: a South story that names none of these is missed, which beats showing Bond news under South Cinema.
