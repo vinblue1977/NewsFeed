@@ -364,3 +364,33 @@ def test_an_inline_picture_on_many_entries_is_a_banner_and_is_dropped() -> None:
     found = [i.get("_image") for i in parse_feed(_rss(banner, banner, banner, own), SRC_PLAIN)]
     assert found == [None, None, None, "https://i.example/own.jpg"]
     assert all("_inline" not in i for i in parse_feed(_rss(own, own), SRC_PLAIN))
+
+
+def _one(link: str, guid: str = "", date: str = "Fri, 13 Nov 2026 12:00:00 GMT") -> bytes:
+    return (
+        f'<rss version="2.0"><channel><item><title>T</title><link>{link}</link>{guid}<pubDate>{date}</pubDate></item>'
+        "</channel></rss>"
+    ).encode()
+
+
+def test_an_edited_story_whose_url_changes_keeps_its_id() -> None:
+    """Regression: France 24 and ABC News give a story a new URL when they edit it, and it used to come back as a new item."""
+    guid = '<guid isPermaLink="false">fe28c2d2-f56e-11f1-9f9b-f19a15fa189a</guid>'
+    before = parse_feed(_one("https://www.france24.com/en/live-news/20261211-iran-declares-fresh-holiday", guid), SRC)
+    after = parse_feed(_one("https://www.france24.com/en/middle-east/20261211-iran-declares-new-holiday", guid), SRC)
+    assert before[0]["id"] == after[0]["id"] and after[0]["url"].endswith("new-holiday")
+    abc = [
+        "https://abcnews.com/US/wireStory/house-tees-farm-bill-vote-138838923",
+        "https://abcnews.go.com/US/wireStory/house-passes-farm-bill-rare-buy-138838923",
+        "https://abcnews.com/Politics/senate-tees-friday-test-vote/story?id=138838923",
+    ]
+    assert len({parse_feed(_one(u, f"<guid>{u}</guid>"), SRC)[0]["id"] for u in abc}) == 1
+    # Anyone else's id is still its URL's; ABC's videos and France 24 without a UUID guid too.
+    others = [
+        ("https://example.com/a-138838923", "<guid>fe28c2d2-f56e-11f1-9f9b-f19a15fa189a</guid>"),
+        ("https://abcnews.com/video/138838923/", ""),
+        ("https://www.france24.com/en/x", "<guid>https://www.france24.com/en/x</guid>"),
+        ("https://www.france24.com/en/y", ""),
+    ]
+    ids = {parse_feed(_one(u, g), SRC)[0]["id"] for u, g in others}
+    assert ids == {feeds.story_id(u) for u, _ in others} and len(ids) == 4

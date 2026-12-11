@@ -12,6 +12,7 @@ import time
 import urllib.request
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -28,7 +29,13 @@ RUN_BUDGET_SECONDS = 12  # all downloads of one run together
 WORKERS = 6
 IMG_DIR = "img"  # under the data prefix, which CloudFront already serves
 NAME = re.compile(r"^[0-9a-f]{16}\.(jpg|png|webp)$")
-REMEMBER_SECONDS = 2 * 86_400  # well inside the bucket's 3-day expiry of story pictures
+EXPIRY_DAYS = 4  # the bucket deletes story pictures this many days after they were put (infra/stack.py IMAGE_DAYS)
+# A stored picture is named in the feed only while it is younger than this: S3 deletes an object no sooner than EXPIRY_DAYS
+# after it was put (rounded up to the next midnight UTC), and half a day more covers a phone showing a feed a few hours old.
+# A Local story stays up to 7 days, longer than this: past it, its picture is fetched and put again (a fresh object) if
+# the story is on screen, else it is shown without one. Never a link to a deleted picture.
+USE_SECONDS = (EXPIRY_DAYS - 0.5) * 86_400
+LEGACY_SECONDS = 2 * 86_400  # a picture listed without `imgAt` was put under the old 3-day expiry: trusted this long
 
 # item id -> (file name, when stored) for pictures this Lambda container put in the bucket. The feed written last time is
 # the main record of stored pictures, but a story can drop out of one feed and come back in the next (a feed that
@@ -173,14 +180,32 @@ def _fetch_one(url: str) -> tuple[bytes, str]:
     return bytes(body), ext
 
 
-def known_images(items: Iterable[Any]) -> dict[str, str]:
-    """item id -> image file name from the feed written last time. Anything not shaped like our own names is ignored, and
-    so is a picture a cluster lead borrowed from another story (its own may still be fetched)."""
-    out: dict[str, str] = {}
+def _stored_at(item: dict[str, Any]) -> float | None:
+    """When the item's picture was put, from its `imgAt`. A feed written before `imgAt` existed gives none: the item's
+    publication time is then the earliest it can have been put, and it is backdated so the picture is trusted only for
+    LEGACY_SECONDS (the old expiry's safe window). None if neither is usable."""
+    for key, backdate in (("imgAt", 0.0), ("published", USE_SECONDS - LEGACY_SECONDS)):
+        value = item.get(key)
+        if isinstance(value, str):
+            try:
+                when = datetime.fromisoformat(value)
+            except ValueError:
+                return None
+            return when.timestamp() - backdate if when.tzinfo else None
+    return None
+
+
+def known_images(items: Iterable[Any], now: float | None = None) -> dict[str, tuple[str, float]]:
+    """item id -> (image file name, when it was put) from the feed written last time. Anything not shaped like our own
+    names, of unknown age or too old to name (USE_SECONDS) is ignored, and so is a picture a cluster lead borrowed from
+    another story (its own may still be fetched; an old one is looked up again like a new story's)."""
+    now = time.time() if now is None else now
+    out: dict[str, tuple[str, float]] = {}
     for i in items:
         if isinstance(i, dict) and isinstance(i.get("id"), str) and isinstance(i.get("img"), str) and NAME.match(i["img"]):
-            if i["img"].startswith(f"{i['id']}."):
-                out[i["id"]] = i["img"]
+            at = _stored_at(i)
+            if i["img"].startswith(f"{i['id']}.") and at is not None and now - at < USE_SECONDS:
+                out[i["id"]] = (i["img"], at)
     return out
 
 
@@ -200,13 +225,14 @@ def attach_images(
     bucket: str,
     prefix: str,
     items: list[dict[str, Any]],
-    known: dict[str, str],
+    known: dict[str, tuple[str, float]],
     *,
     fetch_new: bool = True,
     misses: dict[str, int] | None = None,
     visible: Iterable[str] | None = None,
 ) -> int:
-    """Give each item its `img` file name: reuse last run's, or fetch and store new ones.
+    """Give each item its `img` file name and `imgAt` (when the picture was put): reuse last run's while it is younger
+    than USE_SECONDS, or fetch and store new ones (an old picture is put again, which restarts its expiry).
     Only the `visible` ids (onscreen.on_screen: the stories the app shows with a picture, most important first) are
     fetched, in that order, at most MAX_PER_RUN; None means every item, in feed order. A story whose picture failed
     MAX_TRIES times (`misses`, counted on in the item's `nopic`) is not tried again, so it cannot hold up newer ones.
@@ -215,9 +241,14 @@ def attach_images(
     failed_before = misses or {}
     now = time.time()
     for item_id, (_name, at) in list(_STORED.items()):
-        if now - at > REMEMBER_SECONDS:
+        if now - at > USE_SECONDS:
             del _STORED[item_id]
-    known = {**{item_id: name for item_id, (name, _at) in _STORED.items()}, **known}
+    # The newer record wins: this container may have put a picture again after the last feed listed the old one.
+    merged = {**known}
+    for item_id, (name, at) in _STORED.items():
+        if item_id not in merged or merged[item_id][1] < at:
+            merged[item_id] = (name, at)
+    known = {item_id: (name, at) for item_id, (name, at) in merged.items() if now - at < USE_SECONDS}
     by_id = {i["id"]: i for i in items}
     order = [by_id[i] for i in dict.fromkeys(visible) if i in by_id] if visible is not None else items
     candidates = [i for i in order if i["id"] not in known and i.get("_image") and failed_before.get(i["id"], 0) < MAX_TRIES]
@@ -227,7 +258,7 @@ def attach_images(
     wait(list(futures.values()), timeout=RUN_BUDGET_SECONDS)
     pool.shutdown(wait=False, cancel_futures=True)  # stragglers are abandoned, not waited for
     stored = 0
-    new: dict[str, str] = {}
+    new: dict[str, tuple[str, float]] = {}
     failed: set[str] = set()
     for item_id, future in futures.items():
         if not future.done():
@@ -241,7 +272,7 @@ def attach_images(
                 Body=body,
                 ContentType={"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[ext],
             )
-            new[item_id] = name
+            new[item_id] = (name, now)
             _STORED[item_id] = (name, now)
             stored += 1
         except Exception as exc:  # noqa: BLE001  (one bad picture must not cost the others or the feed)
@@ -250,9 +281,11 @@ def attach_images(
     for item in items:
         item.pop("_image", None)
         looked = item.pop("_nopic", False)  # its page was read this run and named no usable picture
-        name = known.get(item["id"]) or new.get(item["id"])
-        if name:
-            item["img"] = name
+        item.pop("imgAt", None)
+        picture = new.get(item["id"]) or known.get(item["id"])
+        if picture:
+            item["img"] = picture[0]
+            item["imgAt"] = datetime.fromtimestamp(picture[1], UTC).isoformat(timespec="seconds")
             continue
         tries = failed_before.get(item["id"], 0) + (looked or item["id"] in failed)
         if tries:

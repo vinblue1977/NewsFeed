@@ -23,7 +23,7 @@ from infra.bundle import ingest_code
 
 MANIFEST = "manifest.webmanifest"
 DATA_PREFIX = "data"  # CloudFront serves the data bucket at /data/*
-IMAGE_DAYS = 3  # story pictures (data/img/*) are deleted after this; the stories they belong to are gone by then
+IMAGE_DAYS = 4  # story pictures (data/img/*) are deleted after this; the feed names one only while younger (ingest/images.py)
 WATCHLIST_KEY = "private/watchlist.json"  # outside data/, so CloudFront never serves it
 FINNHUB_PARAM = "/portfolio-tracker/finnhub-api-key"  # shared with the portfolio tracker: read-only, one parameter
 PUSH_KEY_PARAM = "/news/push/vapid-private-key"  # created by hand: the VAPID private key (a PEM)

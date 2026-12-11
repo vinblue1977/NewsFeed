@@ -10,8 +10,9 @@ from aws_cdk.assertions import Annotations, Match, Template
 from cdk_nag import AwsSolutionsChecks
 
 from infra.deploy_role import GITHUB_SUBJECT_PREFIX, DeployRoleStack
-from infra.stack import NewsStack
+from infra.stack import IMAGE_DAYS, NewsStack
 from infra.tags import APP_TAGS
+from ingest.images import EXPIRY_DAYS
 
 # The same feature flags as a real synth, so tests render the template the way a deploy does.
 CDK_CONTEXT = {k: v for k, v in json.loads(Path("cdk.json").read_text())["context"].items() if k.startswith("@")}
@@ -332,12 +333,13 @@ def test_headers_policy_has_permissions_policy_and_no_remote_images() -> None:
 
 
 def test_story_pictures_expire_and_are_cached_long() -> None:
+    assert EXPIRY_DAYS == IMAGE_DAYS  # the ingest names a picture only while it is safely younger than the bucket keeps it
     template = _synthesized(ACCOUNT)[1]
     template.has_resource_properties(
         "AWS::S3::Bucket",
         {
             "LifecycleConfiguration": {
-                "Rules": [Match.object_like({"Prefix": "data/img/", "ExpirationInDays": 3, "Status": "Enabled"})]
+                "Rules": [Match.object_like({"Prefix": "data/img/", "ExpirationInDays": EXPIRY_DAYS, "Status": "Enabled"})]
             }
         },
     )
