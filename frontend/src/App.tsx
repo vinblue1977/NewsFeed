@@ -173,7 +173,7 @@ const STRIP_ROWS = 3;
 function Strip({ label, color, list, route, now, lead }: { label: string; color: string; list: Story[]; route: string; now: Date; lead?: boolean }) {
   if (list.length === 0) return null;
   return (
-    <section class={lead ? 'tabstrip lead' : 'tabstrip'} aria-label={label}>
+    <section class={lead ? 'tabstrip first' : 'tabstrip'} aria-label={label}>
       <div class="grp sech"><i style={{ background: color }} />{label}<a class="all" href={route}>See all {list.length} ›</a></div>
       {list.slice(0, STRIP_ROWS).map((s) => <StoryRow key={s.item.id} s={s} now={now} />)}
     </section>
