@@ -204,7 +204,7 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
             ]
             score = max(member_scores, default=0.0)
             twins[c] = sum(s >= FUSE_SCORE for s in member_scores)
-            if score < JACCARD and len(members[c]) > 1 and sum(s > 0 for s in member_scores) < SUPPORT:
+            if score < JACCARD and sum(s > 0 for s in member_scores) < min(SUPPORT, len(member_scores)):
                 continue  # a second-chance match alone is not enough to join a story of two or more: two members must agree
             # Unless it is a near-twin of a member, the item must also share words with the cluster's first item.
             if (score >= FUSE_SCORE and not videos[n]) or (
