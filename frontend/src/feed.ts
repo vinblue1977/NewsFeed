@@ -173,6 +173,27 @@ export function byBreaking(list: Story[], now: Date): Story[] {
 const MIX_MAX_RUN = 2;  // at most this many stories in a row from one source...
 const MIX_LOOKAHEAD = 8;  // ...when another source has a story within this many places
 
+/** The story that opens a Browse sub-topic list as a big card: among the newest few with a picture, the one the most outlets cover
+ * (the newest of equals). None when no recent story has a picture. */
+const LEAD_POOL = 10;
+export function leadOf(list: Story[]): Story | undefined {
+  let best: Story | undefined;
+  for (const s of list.slice(0, LEAD_POOL)) if (imageSrc(s.item) !== undefined && (!best || s.sources > best.sources)) best = s;
+  return best;
+}
+
+/** `list` (newest first) cut into runs by age: under an hour, under a day, older. Empty buckets are left out and each keeps the
+ * list's order. A story dated in the future counts as the last hour. */
+export function timeBuckets(list: Story[], now: Date): { label: string; items: Story[] }[] {
+  const buckets = [{ label: 'Last hour', items: [] as Story[] }, { label: 'Past day', items: [] as Story[] }, { label: 'Earlier', items: [] as Story[] }];
+  for (const s of list) {
+    const age = now.getTime() - new Date(s.item.published).getTime();
+    const at = age < 3_600_000 ? 0 : age < 86_400_000 ? 1 : 2;
+    buckets[at]?.items.push(s);
+  }
+  return buckets.filter((b) => b.items.length > 0);
+}
+
 /** `list` with long runs from one source broken up: after MIX_MAX_RUN single-source stories in a row from the same source, the
  * next story from a different source (looking at most MIX_LOOKAHEAD places ahead) comes next. A story that several sources cover
  * is never moved and never counts towards a run, so the breaking-news order holds. Nothing is dropped, each source keeps its

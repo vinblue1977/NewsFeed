@@ -10,7 +10,7 @@ import { teamTheme, THEME_VARS, themeVars } from './theme';
 import { followGroups, followLabel, keywordKey, MAX_FOLLOWS, parseFollow, toggleFollow, topicKey } from './follow';
 import { needAttention, sourceHealth } from './health';
 import { externalAttrs, isStandalone, linkAttrs } from './links';
-import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, timeAgo, TOPICS, topicLabel, topStory } from './feed';
+import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, timeAgo, TOPICS, topicLabel, topStory } from './feed';
 import { dayKey, loadRead, markRead } from './briefing';
 import { dividerAt, dividerLabel, loadLastVisit, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
 import type { Route, Section, Story } from './feed';
@@ -126,21 +126,22 @@ function Pic({ item, class: cls, onFail }: { item: Item; class: string; onFail?:
 }
 
 /** One story in a list: text, with a small picture beside it when there is one. */
-function StoryRow({ s, now }: { s: Story; now: Date }) {
+function StoryRow({ s, now, hideTopic, placeholder }: { s: Story; now: Date; hideTopic?: boolean; placeholder?: boolean }) {
   const [broken, setBroken] = useState<string | undefined>();  // the picture that failed to load: then the row is text only
   const hasImg = imageSrc(s.item) !== undefined && broken !== imageSrc(s.item);
   return (
-    <StoryAnchor story={s} class={hasImg ? 'row has-img' : 'row'}>
+    <StoryAnchor story={s} class={hasImg || placeholder ? 'row has-img' : 'row'}>
       <div class="t">
         {s.sources > 1 && s.outlets && s.outlets.length > 1
           ? <Outlets outlets={s.outlets} total={s.sources} />
-          : <Source name={s.item.source} when={s.sources > 1 ? '' : timeAgo(s.item.published, now)} extra={topicLabel(s.item.topic)} />}
+          : <Source name={s.item.source} when={s.sources > 1 ? '' : timeAgo(s.item.published, now)} extra={hideTopic ? undefined : topicLabel(s.item.topic)} />}
         <h3>{s.item.title}</h3>
         {s.sources > 1 && (
           <div class="cl"><span class="pill">{s.sources} outlets</span><span class="cl-when">{timeAgo(s.item.published, now)}</span></div>
         )}
       </div>
       <Pic item={s.item} class="thumb" onFail={() => setBroken(imageSrc(s.item))} />
+      {placeholder && !hasImg && <span class="thumb ph" aria-hidden="true" style={{ background: badgeColor(s.item.source) }}>{initial(s.item.source)}</span>}
     </StoryAnchor>
   );
 }
@@ -412,6 +413,9 @@ function DiscoveryScreen({ feed, loaded, failed, now, sub, shown, onMore, onOpen
     if (!sub) return [];
     return [...all, ...scienceAll].filter((s) => subtopicOf(s.item) === sub).sort((a, b) => b.item.published.localeCompare(a.item.published));  // newest first, as stories() does
   }, [all, scienceAll, sub]);
+  const lead = useMemo(() => leadOf(inSub), [inSub]);
+  const rest = useMemo(() => mixSources(lead ? inSub.filter((s) => s !== lead) : inSub), [inSub, lead]);  // no long run from one publisher
+  const buckets = useMemo(() => timeBuckets(rest.slice(0, shown), now), [rest, shown, now]);
   const goBack = () => { if (canGoBack) history.back(); else location.hash = '#/discovery'; };
   useEffect(() => {  // an old link to a sports sub-topic (#/discovery/cricket) now lives in the Sports tab
     if (sub && feed && inSub.length === 0 && sportsAll.some((s) => s.item.subtopic === sub)) location.replace(subtopicRoute('sports', sub));
@@ -429,8 +433,21 @@ function DiscoveryScreen({ feed, loaded, failed, now, sub, shown, onMore, onOpen
       )}
       {feed && isStale(feed.generated, now) && <p class="note warn">Updated {timeAgo(feed.generated, now)}; newer stories may be missing.</p>}
       {feed && sub && inSub.length === 0 && <div class="empty"><b>Nothing here yet</b><span>No stories in this sub-topic right now.</span></div>}
-      {sub && inSub.slice(0, shown).map((s) => <StoryRow key={s.item.id} s={s} now={now} />)}
-      {sub && inSub.length > shown && <div class="more"><button type="button" class="btn g" onClick={onMore}>Show more</button></div>}
+      {sub && lead && (
+        <StoryAnchor story={lead} class="lead">
+          <Pic item={lead.item} class="pic" />
+          <Source name={lead.item.source} when={timeAgo(lead.item.published, now)} />
+          <h2>{lead.item.title}</h2>
+        </StoryAnchor>
+      )}
+      {/* the page is the topic: no label on every row (hideTopic) */}
+      {sub && buckets.map((b) => (
+        <Fragment key={b.label}>
+          <div class="grp">{b.label}</div>
+          {b.items.map((s) => <StoryRow key={s.item.id} s={s} now={now} hideTopic placeholder />)}
+        </Fragment>
+      ))}
+      {sub && rest.length > shown && <div class="more"><button type="button" class="btn g" onClick={onMore}>Show more</button></div>}
       {sub && inSub.length > 0 && <BottomBack onBack={goBack} />}
       {feed && !sub && found.widely.length + found.justIn.length + found.corners.length === 0 && (
         <div class="empty"><b>Nothing to discover yet</b><span>Check back after the next update.</span></div>
