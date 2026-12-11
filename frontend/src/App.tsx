@@ -10,7 +10,7 @@ import { teamTheme, THEME_VARS, themeVars } from './theme';
 import { followGroups, followLabel, keywordKey, MAX_FOLLOWS, parseFollow, toggleFollow, topicKey } from './follow';
 import { needAttention, sourceHealth } from './health';
 import { externalAttrs, isStandalone, linkAttrs } from './links';
-import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, timeAgo, TOPICS, topicLabel, topStory } from './feed';
+import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, timeAgo, TOPICS, topicLabel, topStory } from './feed';
 import { dayKey, loadRead, markRead } from './briefing';
 import { dividerAt, dividerLabel, loadLastVisit, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
 import type { Route, Section, Story } from './feed';
@@ -1340,14 +1340,14 @@ function Briefing({ stories: list, read, onOpen, now, fact }: { stories: Story[]
 
 /** A story covered by several outlets: their overlapping badges and the first names, then how many more. */
 function Outlets({ outlets, total }: { outlets: string[]; total: number }) {
-  const names = outlets.slice(0, 3);
-  const more = total - names.length;
+  const { names, more } = outletsLine(outlets, total);
   return (
-    <div class="src">
+    <div class="src outlets">
       <span class="stack" aria-hidden="true">
         {names.map((n) => <span key={n} class="fav" style={{ background: badgeColor(n) }}>{initial(n)}</span>)}
       </span>
-      {names.join(', ')}{more > 0 ? ` +${more}` : ''}
+      <span class="outnames">{names.join(', ')}</span>
+      {more > 0 && <span class="outmore">+{more}</span>}
     </div>
   );
 }

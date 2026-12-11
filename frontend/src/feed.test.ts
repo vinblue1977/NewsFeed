@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, leadOf, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat } from './feed';
+import { CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, leadOf, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat, outletsLine } from './feed';
 import type { Feed, Item } from './types';
 import type { Story } from './feed';
 
@@ -698,6 +698,19 @@ describe('For you shows each story once', () => {
       when(story('b1', 'india', 'B', 'Delta rail strike'), '09'),
     ];
     expect(sections(list, undefined)[0]?.more.map((s) => s.item.id)).toEqual(['a2', 'b1']);
+  });
+});
+
+describe('outletsLine', () => {
+  it('shows at most two names and counts the rest from the total', () => {
+    expect(outletsLine(['A', 'B', 'C'], 5)).toEqual({ names: ['A', 'B'], more: 3 });
+  });
+  it('has no +N when every outlet is shown', () => {
+    expect(outletsLine(['A', 'B'], 2)).toEqual({ names: ['A', 'B'], more: 0 });
+    expect(outletsLine(['A'], 1).more).toBe(0);
+  });
+  it('never goes negative when total is below the names held', () => {
+    expect(outletsLine(['A', 'B'], 1).more).toBe(0);
   });
 });
 
