@@ -1436,6 +1436,55 @@ def test_the_not_politics_words_match_sports_and_entertainment_only() -> None:
         assert not re.search(NOT_POLITICS_RE, title, re.IGNORECASE), title
 
 
+def test_world_feeds_drop_sport_arts_and_local_us_incidents() -> None:
+    docs = {
+        "https://a.example/w": rss(
+            ("Netflix wins US rights for the men's World Cup", "https://a.example/sports/2026/12/11/netflix", "", POLITICS_WHEN),
+            ("Chelsea vs Arsenal: lineups", "https://a.example/en/sport/20261211-chelsea", "", POLITICS_WHEN),
+            ("Gotye sues Doechii over a sample", "https://a.example/music/2026/dec/11/gotye", "", POLITICS_WHEN),
+            ("More than a landmark: Guggenheim opens", "https://a.example/en/tv-shows/arts24/20261211-g", "", POLITICS_WHEN),
+            (
+                "Firefighters battle truck blaze in Arkansas",
+                "https://a.example/news/2026/12/11/fire",
+                "",
+                POLITICS_WHEN,
+            ),
+            ("UK PM details 54 Man City events", "https://a.example/sports/2026/12/11/pm-city", "", POLITICS_WHEN),
+            ("Watchdog opens probe into City audits", "https://a.example/sports/2026/12/11/probe", "", POLITICS_WHEN),
+            ("Israeli strikes kill 10 in Gaza", "https://a.example/world/2026/dec/11/gaza", "", POLITICS_WHEN),
+            (
+                "Wildfire crews battle a blaze in Georgia's Tbilisi hills",
+                "https://a.example/news/2026/12/11/tbilisi",
+                "",
+                POLITICS_WHEN,
+            ),
+            ("Chelsea vs Arsenal, kick-off 8 PM", "https://a.example/fr/sport/20261211-pm", "", POLITICS_WHEN),
+            ("Djokovic returns to court as the president watches", "https://a.example/sport/tennis/x", "", POLITICS_WHEN),
+            ("Tornado tears through homes in Texas", "https://a.example/news/2026/12/11/tornado", "", POLITICS_WHEN),
+            ("Sportswear maker hit by sanctions", "https://a.example/news/2026/12/11/sportswear", "", POLITICS_WHEN),
+        )
+    }
+    feed = Source("w", "Site", "https://a.example/w", "world")
+    items, status = collect([feed], now=NOW, fetcher=docs.__getitem__)
+    assert [i["title"] for i in items] == [
+        "UK PM details 54 Man City events",
+        "Watchdog opens probe into City audits",
+        "Israeli strikes kill 10 in Gaza",
+        "Wildfire crews battle a blaze in Georgia's Tbilisi hills",
+        "Sportswear maker hit by sanctions",
+    ]
+    assert status["w"]["filtered"] == 8
+
+
+def test_the_same_stories_in_a_sports_feed_are_untouched() -> None:
+    docs = {
+        "https://a.example/s": rss(("Chelsea vs Arsenal: lineups", "https://a.example/sports/2026/12/11/c", "", POLITICS_WHEN))
+    }
+    feed = Source("s", "Site", "https://a.example/s", "sports")
+    items, _ = collect([feed], now=NOW, fetcher=docs.__getitem__)
+    assert len(items) == 1
+
+
 def test_chicago_stories_are_not_place_filtered() -> None:
     docs = {"https://a.example/c": rss(("CTA announces winter service changes", "https://a.example/c/1", "", POLITICS_WHEN))}
     feed = Source("chi", "Site", "https://a.example/c", "chicago")

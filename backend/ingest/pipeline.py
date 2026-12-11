@@ -11,7 +11,7 @@ from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit, urlunspli
 
 from ingest.feeds import FeedError, fetch, parse_feed
 from ingest.filters import block_reason
-from ingest.sources import NOT_POLITICS_RE, POLITICS_RE, Source
+from ingest.sources import NOT_POLITICS_RE, NOT_WORLD_PATH, NOT_WORLD_TITLE, POLITICS_RE, WORLD_ANGLE_RE, Source
 
 MAX_AGE = timedelta(hours=72)
 MAX_AGE_LOCAL = timedelta(days=7)  # a suburb has few stories a day, so Local keeps a week (its Earlier section shows them)
@@ -130,6 +130,15 @@ def corrected_topic(item: dict[str, Any]) -> str | None:
     return None
 
 
+def _not_world(item: dict[str, Any], path_re: re.Pattern[str], title_re: re.Pattern[str], angle_re: re.Pattern[str]) -> bool:
+    """A story a wholesale World feed carries that is not world news: its URL section is sport or the arts (unless the headline
+    is about politics or regulation), or its headline is a local US incident."""
+    title = item["title"]
+    if path_re.search(urlsplit(item["url"]).path):
+        return not angle_re.search(title)
+    return bool(title_re.search(title))
+
+
 def _is_google_news(url: str) -> bool:
     return urlsplit(url).hostname == "news.google.com"
 
@@ -207,6 +216,9 @@ def collect(
 
     politics = re.compile(POLITICS_RE, re.IGNORECASE)
     not_politics = re.compile(NOT_POLITICS_RE, re.IGNORECASE)
+    not_world_path = re.compile(NOT_WORLD_PATH, re.IGNORECASE)
+    not_world_title = re.compile(NOT_WORLD_TITLE, re.IGNORECASE)
+    world_angle = re.compile(WORLD_ANGLE_RE)
     items: dict[str, dict[str, Any]] = {}
     by_headline: dict[tuple[str, str], dict[str, Any]] = {}
     by_id: dict[str, dict[str, Any]] = {}
@@ -243,6 +255,9 @@ def collect(
                 continue
             if skip_title and skip_title.search(item["title"]):
                 filtered += 1
+                continue
+            if source.topic == "world" and _not_world(item, not_world_path, not_world_title, world_angle):
+                filtered += 1  # sport, music, arts or a local US incident from a wholesale world feed: no other home
                 continue
             if only and not only.search(f"{item['title']} {item['summary']}"):
                 filtered += 1

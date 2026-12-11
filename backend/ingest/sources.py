@@ -75,6 +75,28 @@ NOT_POLITICS_RE = (
 )
 
 
+# Wholesale World feeds (Al Jazeera, France 24, the Guardian's world feed) also carry sport, music and arts, and the odd local US
+# fire. The URL names the section, which is a reliable signal; the Sports tab is NFL, cricket and tennis only and film has its
+# own tiles, so these stories have no other home and are dropped from World. A sports-section story that is really politics or
+# regulation ("UK PM Burnham details 54 Man City events", "watchdog opens probe into audits of Man City") stays.
+NOT_WORLD_PATH = (
+    r"^/(?:[a-z]{2}/)?(?:sports?|football|music|culture|film|tv-and-radio|stage|artanddesign|books|fashion|lifeandstyle)(/|$)"
+    r"|^/en/tv-shows/arts24(/|$)"
+)
+WORLD_ANGLE_RE = r"(?i:\b(?:sanctions?|watchdog|probe|boycott|visa|prime minister)\b)|\bUK PM\b"  # "8 PM" is not a PM
+# A local incident in a US state (a blaze, a tornado) is not world news. Washington and Georgia are left out: they are also a
+# city and a country.
+US_STATES = (
+    r"Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Hawaii|Idaho|Illinois|Indiana|Iowa"
+    r"|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska"
+    r"|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania"
+    r"|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Wisconsin|Wyoming"
+)
+NOT_WORLD_TITLE = (
+    rf"^(?=.*\b(?:firefighters?|blaze|tornado(?:es)?|high winds|house fire|power outages?)\b)(?=.*\bin (?:{US_STATES})\b)"
+)
+
+
 # Words that mark a South Indian film story: the industries and languages, the big studios and the best-known stars and
 # directors. The Hindu's movie feed mixes Hindi, Hollywood and South news, so it is narrowed to what matches. Rough by
 # design: a South story that names none of these is missed, which beats showing Bond news under South Cinema.
