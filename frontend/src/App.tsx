@@ -1,10 +1,9 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
-import { loadEarnings, loadFeed, loadKernel, loadOnThisDay, loadSchedule, loadScores, loadWatchlist, loadWeather, watchlistAlerts, watchlistSymbols } from './api';
+import { loadEarnings, loadFeed, loadOnThisDay, loadSchedule, loadScores, loadWatchlist, loadWeather, watchlistAlerts, watchlistSymbols } from './api';
 import { formatAlerts, parseAlertText, type PriceAlert } from './alerts';
 import { useChrome } from './chrome';
-import { type Kernel, kernelFresh, kernelTitle } from './kernel';
 import { type Fact, factFor, type OnThisDay } from './onthisday';
 import { teamTheme, THEME_VARS, themeVars } from './theme';
 import { followGroups, followLabel, keywordKey, MAX_FOLLOWS, parseFollow, toggleFollow, topicKey } from './follow';
@@ -42,26 +41,6 @@ const STANDALONE = isStandalone();
 /** Attributes for an external link (see links.ts). */
 const EXTERNAL = externalAttrs(STANDALONE);
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ready'; feed: Feed };
-
-/** The Technology list's header: the kernel's current releases, three rows. Folds to its header (with the Stable version). */
-function KernelTable({ kernel, collapsed, onToggle }: { kernel: Kernel; collapsed: boolean; onToggle: () => void }) {
-  return (
-    <>
-      <button type="button" class="grp fold-h" aria-expanded={!collapsed} onClick={onToggle}>
-        <span>{kernelTitle(kernel, collapsed)}</span>
-        <span class={'chev' + (collapsed ? '' : ' open')} aria-hidden="true">›</span>
-      </button>
-      {!collapsed && (
-        <table class="ktable" aria-label="Linux kernel releases">
-          <thead><tr><th scope="col">Branch</th><th scope="col">Version</th><th scope="col">Released</th></tr></thead>
-          <tbody>
-            {kernel.rows.map((r) => <tr key={r.branch}><th scope="row">{r.branch}</th><td>{r.version}</td><td>{r.released}</td></tr>)}
-          </tbody>
-        </table>
-      )}
-    </>
-  );
-}
 
 function WeatherStrip({ weather, stale, now }: { weather: Weather; stale: boolean; now: Date }) {
   const [open, setOpen] = useState(false);  // the hourly strip; not remembered between visits
@@ -1352,7 +1331,6 @@ export function App() {
   const [localShown, setLocalShown] = useState(PAGE);  // kept here so coming back from a story finds the same rows and scroll place
   const [now, setNow] = useState(() => new Date());
   const [weather, setWeather] = useState<Weather | undefined>();
-  const [kernel, setKernel] = useState<Kernel | undefined>();
   const [facts, setFacts] = useState<OnThisDay | undefined>();  // by day: a stale file just has no entry for today, so nothing shows
   const [scores, setScores] = useState<Scores | undefined>();
   const [schedule, setSchedule] = useState<Schedule | undefined>();
@@ -1445,7 +1423,6 @@ export function App() {
     void loadOnThisDay().then((f) => { if (f) setFacts(f); });
   }, [day]);
   useEffect(() => {  // a few hundred bytes, asked for only when the Technology list is opened
-    if (topic === 'tech') void loadKernel().then((k) => { if (k) setKernel(k); });
   }, [topic]);
   useEffect(() => {
     refresh();
@@ -1502,7 +1479,6 @@ export function App() {
   const toggleWatchlist = () => change((prev) => ({ ...prev, watchCollapsed: !prev.watchCollapsed }));
   const toggleEarnings = () => change((prev) => ({ ...prev, earningsCollapsed: !prev.earningsCollapsed }));
   const toggleFollowing = (key: string) => change((prev) => ({ ...prev, following: toggleFollow(prev.following, key) }));
-  const toggleKernel = () => change((prev) => ({ ...prev, kernelCollapsed: !prev.kernelCollapsed }));
   const toggleCorners = () => change((prev) => ({ ...prev, cornersCollapsed: !prev.cornersCollapsed }));
   const toggleSchedule = () => change((prev) => ({ ...prev, scheduleCollapsed: !prev.scheduleCollapsed }));
   const toggleScores = (sport: string) => change((prev) => ({ ...prev, scoresCollapsed: toggled(prev.scoresCollapsed, sport) }));
@@ -1711,7 +1687,6 @@ export function App() {
         {feed && list.length === 0 && feed.items.length > 0 && <div class="empty"><b>Nothing here yet</b><span>No recent stories in this topic.{hasLocal && <> Local stories are in the <a href="#/local">Local tab</a>.</>}{hasSports && <> Sports stories are in the <a href="#/sports">Sports tab</a>.</>}</span></div>}
         {feed && list.length === 0 && raw?.items.length === 0 && <div class="empty"><b>Nothing here yet</b><span>No recent stories in this topic.</span></div>}
 
-        {topic === 'tech' && kernel && kernelFresh(kernel.generated, now) && <KernelTable kernel={kernel} collapsed={settings.kernelCollapsed} onToggle={toggleKernel} />}
         {topic === 'all' && weather && <WeatherStrip weather={weather} stale={weatherStale} now={now} />}
         {topic === 'all' && <MarketsStrip markets={markets} earnings={earnings} hidden={settings.hiddenTickers} now={now} />}
         {topic === 'all' && <Briefing stories={brief} read={readIds} onOpen={(id) => setReadState({ day: today, ids: markRead(today, id) })} now={now} fact={factFor(facts, today)} />}
