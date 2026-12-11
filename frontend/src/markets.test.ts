@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatChange, formatPrice, isFresh, parseMarkets, priceLabel, sparkline, formatMove, dayRange, historyChange, isMarketNews, watchTerms, parseEarnings, earningDay, earningTime, epsLabel, upcoming, dayKey, earningDate } from './markets';
+import { formatChange, formatPrice, isCurrent, isFresh, type Markets, parseMarkets, priceLabel, sparkline, formatMove, dayRange, historyChange, isMarketNews, watchTerms, parseEarnings, earningDay, earningTime, epsLabel, upcoming, dayKey, earningDate } from './markets';
 
 const quote = (over: Record<string, unknown> = {}) => ({
   symbol: '^GSPC', name: 'S&P 500', ok: true, price: 7561.67, change: -30.73, change_pct: -0.4,
@@ -36,6 +36,23 @@ describe('isFresh', () => {
     expect(isFresh('2026-11-14T10:30:00Z', now)).toBe(false);
     expect(isFresh('2026-11-14T13:00:00Z', now)).toBe(false);
     expect(isFresh('nonsense', now)).toBe(false);
+  });
+});
+
+describe('isCurrent', () => {
+  const now = new Date('2026-11-16T12:00:00Z');  // a Monday
+  const doc = (generated: string, open: boolean, premarket?: unknown): Markets =>
+    ({ generated, indexes: [], tickers: [{ symbol: 'A', open }], missing: 0, ...(premarket ? { premarket } : {}) }) as unknown as Markets;
+  it('takes the last quotes of a closed market as current for a few days', () => {
+    expect(isCurrent(doc('2026-11-16T11:30:00Z', true), now)).toBe(true);  // fresh
+    expect(isCurrent(doc('2026-11-13T21:05:00Z', false), now)).toBe(true);  // Friday's close, over the weekend
+    expect(isCurrent(doc('2026-11-11T21:05:00Z', false), now)).toBe(false);  // too old even for a close
+  });
+  it('flags old quotes while a market was open or a pre-market read was showing', () => {
+    expect(isCurrent(doc('2026-11-16T10:30:00Z', true), now)).toBe(false);
+    expect(isCurrent(doc('2026-11-16T10:30:00Z', false, { state: 'bull' }), now)).toBe(false);
+    expect(isCurrent(doc('nonsense', false), now)).toBe(false);
+    expect(isCurrent(doc('2026-11-17T12:00:00Z', false), now)).toBe(false);  // the future
   });
 });
 
