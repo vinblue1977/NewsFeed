@@ -443,7 +443,9 @@ def test_an_on_this_day_failure_changes_nothing_else(monkeypatch: pytest.MonkeyP
     assert [p["Key"] for p in s3.puts] == ["data/articles.json", "data/feed.json"]
 
 
-@pytest.mark.parametrize("generated", [_ago(minutes=26), _ago(minutes=-30), "nonsense"])
+@pytest.mark.parametrize(
+    "generated", [_ago(minutes=26), _ago(minutes=-30), "nonsense"], ids=["26-min-old", "30-min-ahead", "undated"]
+)  # fixed ids: a time in the id would differ between xdist workers
 def test_weather_is_rebuilt_when_the_last_one_is_25_minutes_old_or_undated(
     monkeypatch: pytest.MonkeyPatch, generated: str
 ) -> None:

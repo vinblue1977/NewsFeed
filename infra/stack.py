@@ -190,7 +190,7 @@ class NewsStack(Stack):
             architecture=lambda_.Architecture.ARM_64,
             handler="ingest.handler.handler",
             code=ingest_code(),  # backend/ plus the packages of requirements-lambda.txt (infra/bundle.py)
-            memory_size=256,
+            memory_size=512,  # runs peaked at 243 of 256 MB (Dec 2026); still far inside the Lambda free tier
             retry_attempts=0,  # the schedule is the retry; a failed run must not triple the outbound fetches
             timeout=Duration.seconds(90),  # feeds (40 s budget), then pictures (12 s), then the writes
             environment={
