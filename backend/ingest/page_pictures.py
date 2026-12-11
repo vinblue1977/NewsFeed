@@ -7,7 +7,7 @@ generic placeholder, simply stays without one. The page and what it names are un
 import logging
 import re
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
@@ -93,8 +93,10 @@ def add_page_pictures(
     getter: Callable[[str], bytes] | None = None,
     now: datetime | None = None,
     misses: Mapping[str, int] | None = None,
+    only: Collection[str] | None = None,
 ) -> int:
     """Set the private `_image` of recent stories that have no picture yet: NFL.com's, local ones and other publishers'.
+    With `only` (the ids the app shows with a picture), no other story's page is read.
     `known` is the stories that already have a stored one, `misses` how often each story's picture failed before (those
     that failed MAX_TRIES times are not looked at again). A page read without a usable picture gets the private `_nopic`
     flag, which the picture step counts. Fail-soft: any trouble means no picture, never an error."""
@@ -105,6 +107,7 @@ def add_page_pictures(
         i
         for i in items
         if not i.get("_image")
+        and (only is None or i["id"] in only)
         and i["id"] not in have
         and failed.get(i["id"], 0) < MAX_TRIES
         and datetime.fromisoformat(i.get("published", "1970-01-01T00:00:00+00:00")) >= cutoff

@@ -1,0 +1,83 @@
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from ingest import onscreen
+from ingest.onscreen import on_screen
+
+NOW = datetime(2026, 12, 11, 12, tzinfo=UTC)
+
+
+def row(i: str, topic: str, hours: float, sub: str | None = None, cluster: str | None = None) -> dict[str, Any]:
+    out: dict[str, Any] = {"id": i, "topic": topic, "published": (NOW - timedelta(hours=hours)).isoformat()}
+    if sub:
+        out["subtopic"] = sub
+    if cluster:
+        out["cluster"] = cluster
+    return out
+
+
+def test_widely_covered_leads_come_first_and_other_members_are_left_out() -> None:
+    items = [row("new", "us", 1), row("lead", "world", 2, cluster="c1"), row("member", "world", 1.5, cluster="c1")]
+    clusters = [{"id": "c1", "topic": "world", "lead": "lead", "sources": 2, "items": ["lead", "member"]}]
+    ids = on_screen(items, clusters, NOW)
+    assert ids[0] == "lead" and "new" in ids and "member" not in ids
+
+
+def test_a_widely_covered_story_older_than_a_day_is_not_ahead() -> None:
+    items = [row("old", "world", 30, cluster="c1"), row("x", "world", 31, cluster="c1"), row("new", "us", 1)]
+    clusters = [{"id": "c1", "topic": "world", "lead": "old", "sources": 2, "items": ["old", "x"]}]
+    assert on_screen(items, clusters, NOW)[0] == "new"
+
+
+def test_a_topic_tab_shows_its_first_page_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(onscreen, "PAGE", 3)
+    monkeypatch.setattr(onscreen, "SECTION_ROWS", 1)
+    monkeypatch.setattr(onscreen, "SUB_ROWS", 1)
+    items = [row(f"i{n}", "india", n) for n in range(6)]
+    assert sorted(on_screen(items, [], NOW)) == ["i0", "i1", "i2"]
+
+
+def test_sections_are_shared_out_so_a_busy_one_cannot_crowd_out_a_quiet_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(onscreen, "PAGE", 0)
+    monkeypatch.setattr(onscreen, "SUB_ROWS", 0)
+    busy = [row(f"h{n}", "entertainment", n, "hollywood") for n in range(8)]
+    quiet = [row("s0", "entertainment", 20, "south"), row("p0", "us", 30, "politics"), row("u0", "us", 25)]
+    ids = on_screen([*busy, *quiet], [], NOW)
+    assert ids.index("s0") < ids.index("h1") and ids.index("p0") < ids.index("h1")
+    assert "h7" not in ids and len([i for i in ids if i.startswith("h")]) == onscreen.SECTION_ROWS
+
+
+def test_local_science_and_browse_lists_are_covered_and_each_id_is_listed_once() -> None:
+    items = [
+        row("loc", "local", 40),
+        row("sci", "science", 50, "science"),
+        row("gad", "tech", 60, "gadgets"),
+        row("bad", "world", 0),
+    ]
+    items[3]["published"] = "not a date"
+    ids = on_screen(items, [], NOW)
+    assert sorted(ids) == ["bad", "gad", "loc", "sci"] and len(ids) == len(set(ids))
+
+
+def test_a_news_tab_lists_only_its_own_clusters_and_an_unknown_cluster_still_shows() -> None:
+    items = [
+        row("us-lead", "us", 2, cluster="c1"),
+        row("w-member", "world", 3, cluster="c1"),
+        row("orphan-old", "india", 9, cluster="gone"),
+        row("orphan-new", "india", 8, cluster="gone"),
+        row("naive", "tech", 1),
+    ]
+    items[4]["published"] = "2026-12-11T11:00:00"  # no time zone: read as UTC
+    clusters = [{"id": "c1", "topic": "us", "lead": "us-lead", "sources": "two", "items": ["us-lead", "w-member"]}]
+    ids = on_screen(items, clusters, NOW)
+    assert {"us-lead", "orphan-new", "naive"} <= set(ids) and "orphan-old" not in ids
+    assert "w-member" not in ids  # the World tab leaves out a US story; For you shows its lead
+
+
+def test_a_cluster_whose_lead_is_missing_is_shown_by_its_newest_member() -> None:
+    items = [row("a", "sports", 5, "nfl", cluster="c1"), row("b", "sports", 4, "nfl", cluster="c1")]
+    clusters = [{"id": "c1", "topic": "sports", "lead": "dropped", "sources": 3, "items": ["a", "b"]}]
+    assert on_screen(items, clusters, NOW) == ["b"]
+    assert on_screen([], []) == []  # the clock defaults to now

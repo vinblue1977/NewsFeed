@@ -4,7 +4,7 @@ story. The two are matched on the story id in the link; a story with no match si
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -61,9 +61,12 @@ def parse_pictures(body: bytes) -> dict[str, str]:
     return found
 
 
-def add_pictures(items: list[dict[str, Any]], getter: Callable[[str], bytes] | None = None) -> int:
-    """Set the private `_image` of ESPN NFL items that have none. Fail-soft: any trouble means no pictures, never an error."""
-    wanted = [i for i in items if i.get("source_id") == SOURCE_ID and not i.get("_image")]
+def add_pictures(
+    items: list[dict[str, Any]], getter: Callable[[str], bytes] | None = None, only: Collection[str] | None = None
+) -> int:
+    """Set the private `_image` of ESPN NFL items that have none (with `only`, just those ids: the ones the app shows with a
+    picture). Fail-soft: any trouble means no pictures, never an error."""
+    wanted = [i for i in items if i.get("source_id") == SOURCE_ID and not i.get("_image") and (only is None or i["id"] in only)]
     if not wanted:
         return 0
     try:

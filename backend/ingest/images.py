@@ -22,7 +22,7 @@ TIMEOUT_SECONDS = 6
 DEADLINE_SECONDS = 8  # per image, the socket timeout alone resets on every byte
 MAX_BYTES = 300_000  # bigger pictures are skipped: they cost phone data, and a phone screen needs far less
 MIN_BYTES = 1_000  # smaller is a tracking pixel or an icon, not a story picture
-MAX_PER_RUN = 30  # new pictures fetched in one run; a failing URL cannot use up the run
+MAX_PER_RUN = 12  # new pictures fetched (and S3 PUTs) in one run, at most; only for stories on screen (onscreen.py)
 MAX_TRIES = 2  # a story whose picture failed this often is not tried again (it would hold up newer stories every run)
 RUN_BUDGET_SECONDS = 12  # all downloads of one run together
 WORKERS = 6
@@ -195,22 +195,6 @@ def known_misses(items: Iterable[Any]) -> dict[str, int]:
     return out
 
 
-def _fair_share(wanted: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
-    """Up to `limit` items, newest first within each group (topic and sub-topic), one from every group in turn.
-    A busy group (Hollywood, with several feeds posting every few minutes) cannot use up the run and leave South Cinema bare."""
-    groups: dict[str, list[dict[str, Any]]] = {}
-    for item in wanted:  # `items` arrive newest first, and so does each group
-        groups.setdefault(f"{item.get('topic', '')}/{item.get('subtopic', '')}", []).append(
-            item
-        )  # a sub-topic id may equal a topic id
-    out: list[dict[str, Any]] = []
-    for rank in range(max((len(g) for g in groups.values()), default=0)):
-        out.extend(g[rank] for g in groups.values() if rank < len(g))
-        if len(out) >= limit:
-            break
-    return out[:limit]
-
-
 def attach_images(
     s3: Any,
     bucket: str,
@@ -220,12 +204,12 @@ def attach_images(
     *,
     fetch_new: bool = True,
     misses: dict[str, int] | None = None,
-    first: Iterable[str] = (),
+    visible: Iterable[str] | None = None,
 ) -> int:
     """Give each item its `img` file name: reuse last run's, or fetch and store new ones.
-    At most MAX_PER_RUN are fetched: the `first` ids (the leads of multi-source stories) ahead of the rest, then shared
-    out fairly between sub-topics and topics, newest first in each. A story whose picture failed MAX_TRIES times
-    (`misses`, counted on in the item's `nopic`) is not tried again, so it cannot hold up newer ones run after run.
+    Only the `visible` ids (onscreen.on_screen: the stories the app shows with a picture, most important first) are
+    fetched, in that order, at most MAX_PER_RUN; None means every item, in feed order. A story whose picture failed
+    MAX_TRIES times (`misses`, counted on in the item's `nopic`) is not tried again, so it cannot hold up newer ones.
     `fetch_new=False` (the run is already late) only reuses what exists. Removes the private `_image` URL and `_nopic`
     flag from every item. Fail-soft: a story without a picture is simply shown without one."""
     failed_before = misses or {}
@@ -234,11 +218,10 @@ def attach_images(
         if now - at > REMEMBER_SECONDS:
             del _STORED[item_id]
     known = {**{item_id: name for item_id, (name, _at) in _STORED.items()}, **known}
-    candidates = [i for i in items if i["id"] not in known and i.get("_image") and failed_before.get(i["id"], 0) < MAX_TRIES]
-    leads = set(first)
-    ahead = [i for i in candidates if i["id"] in leads]
-    rest = [i for i in candidates if i["id"] not in leads]
-    wanted = (ahead + _fair_share(rest, MAX_PER_RUN))[:MAX_PER_RUN] if fetch_new else []
+    by_id = {i["id"]: i for i in items}
+    order = [by_id[i] for i in dict.fromkeys(visible) if i in by_id] if visible is not None else items
+    candidates = [i for i in order if i["id"] not in known and i.get("_image") and failed_before.get(i["id"], 0) < MAX_TRIES]
+    wanted = candidates[:MAX_PER_RUN] if fetch_new else []
     pool = ThreadPoolExecutor(max_workers=WORKERS)
     futures = {i["id"]: pool.submit(fetch_image, i["_image"]) for i in wanted}
     wait(list(futures.values()), timeout=RUN_BUDGET_SECONDS)

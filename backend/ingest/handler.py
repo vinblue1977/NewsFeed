@@ -20,6 +20,7 @@ from ingest.espn_pictures import add_pictures
 from ingest.images import attach_images, known_images, known_misses, share_cluster_pictures
 from ingest.kernel import build_kernel
 from ingest.markets import build_markets, fetch_quotes
+from ingest.onscreen import on_screen
 from ingest.onthisday import build_onthisday
 from ingest.onthisday import is_due as onthisday_is_due
 from ingest.page_pictures import add_page_pictures
@@ -61,10 +62,6 @@ def build_feed(
     sources = [*SOURCES, *local_sources(location["feeds"], official, alerts)]
     items, status = collect(sources, location["nearby"])
     alert_ids = {i["id"] for i in items if i.pop("_alert", False)}  # the flag never reaches feed.json
-    add_pictures(items)  # ESPN's RSS has none; its news API does (fail-soft)
-    add_page_pictures(
-        items, pictures, misses=misses
-    )  # feeds without pictures: the story page's own (new stories only, fail-soft)
     bodies = {i["id"]: i.pop("_html") for i in items if "_html" in i}  # the raw HTML never goes into feed.json or clustering
     try:
         clusters = cluster_items(items, previous)
@@ -73,6 +70,9 @@ def build_feed(
         clusters = []
         for item in items:
             item.pop("cluster", None)
+    visible = set(on_screen(items, clusters))  # only stories the app shows with a picture get one looked up
+    add_pictures(items, only=visible)  # ESPN's RSS has none; its news API does (fail-soft)
+    add_page_pictures(items, pictures, misses=misses, only=visible)  # the story page's own (new stories only, fail-soft)
     generated = datetime.now(UTC).isoformat(timespec="seconds")
     articles: dict[str, Any] | None = None
     try:
@@ -379,7 +379,7 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
                 images_before,
                 fetch_new=time.monotonic() - started < PICTURE_CUTOFF_SECONDS,  # a late run must still write the feed
                 misses=misses_before,
-                first=[c["lead"] for c in feed["clusters"] if len(c["items"]) > 1],  # stories with several sources first
+                visible=on_screen(feed["items"], feed["clusters"]),  # the stories on screen, most important first
             )
             share_cluster_pictures(feed["items"], feed["clusters"])
         except Exception:  # noqa: BLE001  (a feed without pictures beats no feed)

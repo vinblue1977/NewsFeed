@@ -238,3 +238,15 @@ def test_nfl_story_is_never_fetched_twice_even_if_marked_local() -> None:
 
     assert add_page_pictures([both], None, get, NOW) == 1
     assert len(calls) == 1
+
+
+def test_a_story_not_on_screen_is_not_read() -> None:
+    seen: list[str] = []
+
+    def get(url: str) -> bytes:
+        seen.append(url)
+        return page(IMG, "tn")
+
+    rows = items()
+    assert add_page_pictures(rows, None, get, NOW, only={"a"}) == 1
+    assert seen == ["https://www.nfl.com/news/a"] and "_nopic" not in rows[3]
