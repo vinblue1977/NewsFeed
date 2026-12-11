@@ -1,4 +1,5 @@
-"""Pictures for stories whose feed names none (NFL.com's sitemap, local feeds): the story page's own og:image.
+"""Pictures for stories whose feed names none (NFL.com's sitemap, local feeds, CBS, CNBC, Al Jazeera...): the story page's
+own og:image.
 
 Only new stories are looked at, newest first, a few per run; a page that cannot be read, or whose picture is the site's
 generic placeholder, simply stays without one. The page and what it names are untrusted."""
@@ -21,13 +22,17 @@ logger = logging.getLogger()
 SOURCE_ID = "nfl-com"
 PICTURE_HOST = "static.www.nfl.com"
 PLACEHOLDER_ALT = "fallback-athletic"  # nfl.com's stand-in when a story has no photo of its own
-MAX_PAGES_PER_RUN = 8  # NFL.com pages; local stories get as many again
-WORKERS = 2 * MAX_PAGES_PER_RUN  # one wave: every page at once
+MAX_PAGES_PER_RUN = 8  # NFL.com pages; local stories, and stories from other publishers, get as many again each
+WORKERS = 3 * MAX_PAGES_PER_RUN  # one wave: every page at once
 RUN_BUDGET_SECONDS = 7
 PAGE_DEADLINE_SECONDS = 5
 HEAD_BYTES = 200_000  # the meta tags are in the head; the rest of the page is not read
 RECENT = timedelta(hours=6)  # a page with no usable picture is looked at again each run, so only stories this new are tried
 HEAD_END = re.compile(r"</head\s*>", re.IGNORECASE)
+GENERIC = re.compile(
+    r"(?<![a-z])(?:logo|default|placeholder|fallback)(?![a-z])", re.IGNORECASE
+)  # a site's stand-in picture, not the story's
+MAX_TRIES = 2  # a page read this often without a usable picture is not read again
 
 
 class _Meta(HTMLParser):
@@ -60,12 +65,14 @@ def og_image(page: bytes, any_host: bool = False) -> str | None:
     if not url or parser.found.get("og:image:alt") == PLACEHOLDER_ALT:
         return None
     parts = urlsplit(url)
+    if any_host and GENERIC.search(parts.path.rsplit("/", 1)[-1]):
+        return None
     return url if parts.scheme == "https" and (any_host or parts.netloc == PICTURE_HOST) else None
 
 
-def _is_local(item: dict[str, Any]) -> bool:
-    """A local story that links straight to its publisher. Google News links are redirects, not pages with a picture."""
-    return item.get("topic") == "local" and urlsplit(item.get("url", "")).hostname not in (None, "news.google.com")
+def _is_page(item: dict[str, Any]) -> bool:
+    """A story that links straight to its publisher. Google News links are redirects, not pages with a picture."""
+    return urlsplit(item.get("url", "")).hostname not in (None, "news.google.com")
 
 
 def _get(url: str) -> bytes:
@@ -85,24 +92,30 @@ def add_page_pictures(
     known: Mapping[str, str] | None = None,
     getter: Callable[[str], bytes] | None = None,
     now: datetime | None = None,
+    misses: Mapping[str, int] | None = None,
 ) -> int:
-    """Set the private `_image` of recent NFL.com and local stories that have no picture yet.
-    `known` is the stories that already have a stored one (they are not looked at again).
-    Fail-soft: any trouble means no picture, never an error."""
+    """Set the private `_image` of recent stories that have no picture yet: NFL.com's, local ones and other publishers'.
+    `known` is the stories that already have a stored one, `misses` how often each story's picture failed before (those
+    that failed MAX_TRIES times are not looked at again). A page read without a usable picture gets the private `_nopic`
+    flag, which the picture step counts. Fail-soft: any trouble means no picture, never an error."""
     have = known or {}
+    failed = misses or {}
     cutoff = (now or datetime.now(UTC)) - RECENT
     fresh = [
         i
         for i in items
         if not i.get("_image")
         and i["id"] not in have
+        and failed.get(i["id"], 0) < MAX_TRIES
         and datetime.fromisoformat(i.get("published", "1970-01-01T00:00:00+00:00")) >= cutoff
     ]
     fresh.sort(key=lambda i: i.get("published", ""), reverse=True)  # newest first
     nfl = [i for i in fresh if i.get("source_id") == SOURCE_ID][:MAX_PAGES_PER_RUN]
-    local = [i for i in fresh if i.get("source_id") != SOURCE_ID and _is_local(i)][:MAX_PAGES_PER_RUN]
-    wanted = nfl + local
-    local_ids = {i["id"] for i in local}
+    pages = [i for i in fresh if i.get("source_id") != SOURCE_ID and _is_page(i)]
+    local = [i for i in pages if i.get("topic") == "local"][:MAX_PAGES_PER_RUN]
+    other = [i for i in pages if i.get("topic") != "local"][:MAX_PAGES_PER_RUN]
+    wanted = nfl + local + other
+    local_ids = {i["id"] for i in local + other}  # any publisher's host: the strict page checks
     if not wanted:
         return 0
     get_nfl = getter or _get
@@ -114,10 +127,14 @@ def add_page_pictures(
     wait(list(futures.values()), timeout=RUN_BUDGET_SECONDS)
     pool.shutdown(wait=False, cancel_futures=True)  # a stalled page is abandoned, not waited for
     found: dict[str, str] = {}
+    looked: set[str] = set()
     for item in wanted:
         future = futures[item["id"]]
+        if not future.done():
+            continue  # abandoned, not failed: looked at again next run
+        looked.add(item["id"])
         try:
-            url = future.result() if future.done() else None
+            url = future.result()
         except Exception:  # noqa: BLE001  (one bad page must not cost the others)
             url = None
         if url:
@@ -129,5 +146,7 @@ def add_page_pictures(
         if url and not (item["id"] in local_ids and shared[url] > 1):  # one picture on several stories is a site logo
             item["_image"] = url
             added += 1
-    logger.info("page pictures (nfl.com, local): %d of %d pages gave one", added, len(wanted))
+        elif item["id"] in looked:
+            item["_nopic"] = True
+    logger.info("page pictures (nfl.com, local, others): %d of %d pages gave one", added, len(wanted))
     return added
