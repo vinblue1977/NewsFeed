@@ -15,6 +15,12 @@ const LABELS = new Map<string, string>([...TOPICS.map((t) => [t.id, t.label] as 
 const STALE_AFTER_MS = 3 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The outlets header: at most two names, then "+N" for every other outlet in the story (total can exceed the names we hold). */
+export function outletsLine(outlets: string[], total: number): { names: string[]; more: number } {
+  const names = outlets.slice(0, 2);
+  return { names, more: Math.max(0, total - names.length) };
+}
+
 export function topicLabel(topic: string): string {
   return LABELS.get(topic) ?? topic;
 }

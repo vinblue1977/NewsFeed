@@ -50,6 +50,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .sec b { font-size: 19px; font-weight: 600; }
 
 .src { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); margin: 10px 0 4px; }
+.outlets { white-space: nowrap; }
+.outnames { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.outmore { flex: none; margin-left: -4px; }
 .stack { display: inline-flex; }
 .stack .fav { border: 2px solid #17181b; box-sizing: content-box; }
 .stack .fav + .fav { margin-left: -6px; }
