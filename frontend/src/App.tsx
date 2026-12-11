@@ -10,7 +10,7 @@ import { teamTheme, THEME_VARS, themeVars } from './theme';
 import { followGroups, followLabel, keywordKey, MAX_FOLLOWS, parseFollow, toggleFollow, topicKey } from './follow';
 import { needAttention, sourceHealth } from './health';
 import { externalAttrs, isStandalone, linkAttrs } from './links';
-import { badgeColor, BREAKING_STEP_MS, briefing, byBreaking, coverage, discovery, FILM_ORDER, imageSrc, inOrder, initial, isStale, itemLink, parseRoute, safeUrl, sections, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, seenStories, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, timeAgo, TOPICS, topicLabel, topStory } from './feed';
+import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, timeAgo, TOPICS, topicLabel, topStory } from './feed';
 import { dayKey, loadRead, markRead } from './briefing';
 import { dividerAt, dividerLabel, loadLastVisit, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
 import type { Route, Section, Story } from './feed';
@@ -22,7 +22,7 @@ import { MAX_MUTED, MAX_MUTED_CHARS, MIN_MUTED_CHARS, withMutedWord, withoutMute
 import { loadSettings, MAX_TEAM_CHARS, MAX_TEAMS, saveSettings, type Settings, shownCount, sourceNames, toggled, WATCH_KEY, withoutSources, withTeam } from './settings';
 import type { Feed, Item, Topic } from './types';
 import { teamSchedules, type Schedule, type TeamSchedule } from './schedule';
-import { cricketUpcoming, type CricketMatch, type Game, hasScores, type LiveCard, liveNow, type Match, type ScoreView, scoresFor, type Scores, teamCards, teamMatcher, teamSuggestions } from './scores';
+import { cricketUpcoming, type CricketMatch, type Game, hasScores, type LiveCard, type Match, type ScoreView, scoresFor, type Scores, teamCards, teamMatcher, teamSuggestions } from './scores';
 import { warmPictures } from './pictures';
 import { degrees, headline, hourBars, isFresh, tip, type Weather } from './weather';
 
@@ -389,7 +389,8 @@ function QuoteScreen({ markets, earnings, loaded, symbol, now, canGoBack }: { ma
 }
 
 /** The Browse screen (route and name kept as Discovery). Stories you would not otherwise open: the widest coverage, the newest, and the feed's sub-topics. A sub-topic opens its own list. */
-function DiscoveryScreen({ feed, loaded, failed, now, sub, shown, onMore, onOpenSub, onRetry, canGoBack, cornersCollapsed, onToggleCorners, following, onFollow }: {
+function DiscoveryScreen({ feed, loaded, failed, now, sub, shown, onMore, onOpenSub, onRetry, canGoBack, cornersCollapsed, onToggleCorners, following, onFollow, hiddenSections, sectionOrder }: {
+  hiddenSections: string[]; sectionOrder: string[];
   cornersCollapsed: boolean; onToggleCorners: () => void; following: string[]; onFollow: (key: string) => void;
   feed: Feed | undefined; loaded: boolean; failed: boolean; now: Date; sub: string | undefined; shown: number; onMore: () => void; onOpenSub: () => void;
   onRetry: () => void; canGoBack: boolean;
@@ -398,7 +399,8 @@ function DiscoveryScreen({ feed, loaded, failed, now, sub, shown, onMore, onOpen
   const sportsAll = useMemo(() => (feed ? stories(feed, 'sports') : []), [feed]);
   const filmAll = useMemo(() => (feed ? stories(feed, 'entertainment') : []), [feed]);  // Browse has no film tiles now; this only sends an old bookmarked film link to the Films tab
   const scienceAll = useMemo(() => (feed ? stories(feed, 'science') : []), [feed]);  // Browse-only: not in For you
-  const found = useMemo(() => discovery(all, now, scienceAll), [all, scienceAll, now]);
+  const onForYou = useMemo(() => (feed ? forYou(feed, all, now, hiddenSections, sectionOrder).seen : undefined), [feed, all, now, hiddenSections, sectionOrder]);  // Browse is "beyond your top stories": nothing For You already shows
+  const found = useMemo(() => discovery(all, now, scienceAll, onForYou), [all, scienceAll, now, onForYou]);
   const inSub = useMemo(() => {
     if (!sub) return [];
     return [...all, ...scienceAll].filter((s) => subtopicOf(s.item) === sub).sort((a, b) => b.item.published.localeCompare(a.item.published));  // newest first, as stories() does
@@ -619,10 +621,8 @@ function SportsScreen({ feed, scores, schedule, scheduleCollapsed, onToggleSched
   const subs = useMemo(() => subtopicsOf(all), [all]);
   const list = useMemo(() => (sub ? mixSources(all.filter((s) => s.item.subtopic === sub)) : all), [all, sub]);  // mixed again once filtered
   const scoreView = useMemo(() => scoresFor(scores, sub, now), [scores, sub, now]);
-  const live = useMemo(() => liveNow(scores, now), [scores, now]);
   const mine = useMemo(() => teamCards(scores, teams, now), [scores, teams, now]);
   const mySchedule = useMemo(() => teamSchedules(schedule, teams, now), [schedule, teams, now]);
-  const liveRest = useMemo(() => live.filter((c) => !mine.some((m) => m.key === c.key)), [live, mine]);  // a followed live game is in My teams only
   const mineStories = useMemo(() => teamStories(all, teamMatcher(teams)).slice(0, 3), [all, teams]);
   const pick = (next: string | undefined) => { onPick(); location.hash = next ? `#/sports/${next}` : '#/sports'; };
   const sportGroups = useMemo(() => sportSections(all), [all]);
@@ -642,7 +642,6 @@ function SportsScreen({ feed, scores, schedule, scheduleCollapsed, onToggleSched
       {!sub && teams.length === 0 && <p class="note"><a href="#/settings">Follow your teams</a> to see their games and stories here.</p>}
       {!sub && <LiveStrip title="My teams" cards={mine} />}
       {!sub && mySchedule.length > 0 && <ScheduleCard items={mySchedule} collapsed={scheduleCollapsed} onToggle={onToggleSchedule} />}
-      {!sub && <LiveStrip title="Live now" cards={liveRest} />}
       {scoreView && scores && <ScoresPanel view={scoreView} generated={scores.generated} now={now} all={!sub} collapsed={collapsed} onFold={onFold} />}
       {!feed && !failed && !loaded && <p class="note">Loading sports…</p>}
       {failed && !feed && (
@@ -771,7 +770,7 @@ function MarketsScreen({ markets, earnings, hasKey, loaded, now, hidden, collaps
     if (!feed) return [];
     const top = topStory(stories(feed, 'all'), now);  // the For You top story is not repeated here
     const terms = watchTerms(markets?.tickers ?? []);
-    return stories(feed, 'business').filter((s) => s.item.id !== top?.item.id && isMarketNews(s.item, terms));
+    return mixSources(stories(feed, 'business').filter((s) => s.item.id !== top?.item.id && isMarketNews(s.item, terms)));  // no long runs from one outlet
   }, [feed, now, markets]);
   const [newsShown, setNewsShown] = useState(MARKET_NEWS_PAGE);
   return (
@@ -1547,12 +1546,9 @@ export function App() {
   }, []);
   // The briefing and the sections share one memory of what is on screen, so a story shows once in them (Following is the user's own pick and may repeat one).
   const { brief, grouped } = useMemo(() => {
-    if (topic !== 'all') return { brief: [], grouped: [] };
-    const seen = seenStories(feed);
-    if (lead) seen.add(lead);
-    const brief = briefing(list, now, 5, seen);
-    return { brief, grouped: sections(list, lead, settings.hiddenSections, settings.sectionOrder, seen) };
-  }, [feed, list, lead, now, topic, settings.hiddenSections, settings.sectionOrder]);
+    if (topic !== 'all' || !feed) return { brief: [], grouped: [] };
+    return forYou(feed, list, now, settings.hiddenSections, settings.sectionOrder);
+  }, [feed, list, now, topic, settings.hiddenSections, settings.sectionOrder]);
   const politics = useMemo(() => (topic === 'us' ? list.filter((s) => s.item.subtopic === 'politics') : []), [list, topic]);  // the US tab's strip
   const inStrip = new Set(politics.slice(0, STRIP_ROWS).map((s) => s.item.id));  // shown in the strip, so not again in the list above it
   const rest = list.filter((s) => s.item.id !== lead?.item.id && !inStrip.has(s.item.id));
@@ -1581,6 +1577,7 @@ export function App() {
         <PullIndicator {...pull} />
         <DiscoveryScreen key={route.sub ?? ''} feed={feed} loaded={load.state === 'ready'} failed={load.state === 'error'} now={now} sub={route.sub}
           shown={subShown} onMore={() => setSubShown((n) => n + PAGE)} onOpenSub={() => setSubShown(PAGE)} following={settings.following} onFollow={toggleFollowing}
+          hiddenSections={settings.hiddenSections} sectionOrder={settings.sectionOrder}
           canGoBack={inAppNavs.current > 0} cornersCollapsed={settings.cornersCollapsed} onToggleCorners={toggleCorners} onRetry={() => { setLoad({ state: 'loading' }); refresh(); }} />
         <TabBar current="discovery" />
       </>
