@@ -8,6 +8,12 @@ Cluster ids are stable across runs: a cluster inherits the id its members had in
 item ages out keeps its id, which push-notification de-duplication needs); a brand-new story gets a hash of its oldest item,
 re-hashed if that id is already in use (a story that split between runs: its oldest item's hash may be the other half's id).
 
+Headlines are normalised first (British/American spelling, a name spelled two ways, number words, the verbs for a death, a
+live blog's "as it happened"). In a feed of MIN_FEED+ items every word also gets a rarity weight, used three ways: a plain match
+must share enough of the pair's weight (so "2 dead in a shooting at X" does not join two cities); two headlines in different
+words still match when they share enough rare words within W_WINDOW; and an item that is a near-twin of a member of each of
+two clusters fuses them (the greedy pass otherwise leaves a story split by the order its items arrived in).
+
 A video (a "Watch:" headline or a /video/ page) is matched more loosely: its headline is a caption that shares fewer words
 with the article it goes with, and without the looser match it would show as a story of its own next to that article.
 
@@ -16,8 +22,10 @@ explainers lead only when nothing else is there. Among the rest, the newest item
 """
 
 import hashlib
+import math
 import re
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
@@ -31,14 +39,42 @@ JACCARD = 0.4
 CONTAINMENT = 0.7  # share of the shorter headline's words found in the longer
 VIDEO_SHARED = 4  # a video joins on more shared words but a lower share: measured on a day's feed, it folds a dozen
 VIDEO_CONTAINMENT = 0.5  # captions into their articles and pairs no unrelated ones (3 shared words did)
+# Word rarity (0..1: a word in few headlines weighs near 1) catches what the plain overlap cannot, in a feed of MIN_FEED+ items.
+MIN_FEED = 200  # items needed before rarity means anything; a smaller batch is matched by plain overlap only
+W_FLOOR = 0.3  # a plain match also needs this share of the pair's combined weight in common: a template ("2 dead in a
+# shooting at X") shares many common words while the rare ones, the place, differ
+W_SHARED = 2.7  # second chance for headlines in different words: the shared words must weigh this much (about four rare ones),
+W_CONTAINMENT = 0.4  # and make up this share of the lighter headline's weight,
+W_CONTAINMENT_SHORT = 0.5  # the share needed instead with one shared word fewer
+W_EVIDENCE = 5  # with this many shared words (a rare number counts twice), or one fewer and half of the lighter headline's weight
+W_RARE_NUMBER = 0.8  # a number this rare in the feed (a count, a score) is as good as two shared words
+W_WINDOW = timedelta(hours=12)  # the second chance only applies to headlines published this close together
+FUSE_SCORE = 0.6  # a headline this close to a member of each of two clusters means they are one story: fuse them
 
 _STOPWORDS = frozenset(
     "a an and are as at be been but by can could did do does for from had has have he her his how i if in into is it its "
     "may more new not of on one or our out over says say said she so than that the their them then there these they this "
     "to up us was we were what when where which who why will with would you your after about amid just now also latest "
-    "live update updates watch video photos report reports".split()
+    "live update updates watch video photos report reports happened".split()  # "- as it happened": a live blog's suffix
 )
 _WORD = re.compile(r"[a-z0-9]+")
+_PHRASES = (("man city", "manchester city"),)  # a short name and its long form
+# Spelling and wording variants of one word, folded to a single token: British/American spelling, a name spelled two ways,
+# number words, and the verbs that report a death.
+_CANON: dict[str, str] = {
+    "centre": "center",
+    "centres": "center",
+    "defence": "defense",
+    "offence": "offense",
+    "theatre": "theater",
+    "programme": "program",
+    "zelenskyy": "zelensky",
+    "zelenskiy": "zelensky",
+    "gunman": "shooter",
+    "proposed": "proposal",
+    **{w: str(n) for n, w in enumerate("two three four five six seven eight nine ten".split(), 2)},
+    **{w: "dead" for w in "killed kill kills killing dies died die death deaths deadly fatal".split()},
+}
 
 # Headlines that make a poor lead for a story: an archive clip, a video, a live blog, opinion, a who's-who or a recap.
 SOFT_LEAD = re.compile(
@@ -89,9 +125,12 @@ def _unique_id(seed: str, taken: set[str]) -> str:
 
 def tokens(title: str) -> frozenset[str]:
     """Distinctive lowercase words of a headline: no stopwords, plural 's' folded, short non-numbers dropped."""
-    words = _WORD.findall(re.sub(r"'s\b", "", title.lower().replace("’", "'")))
+    text = re.sub(r"'s\b", "", title.lower().replace("’", "'"))
+    for short, long in _PHRASES:
+        text = re.sub(rf"\b{short}\b", long, text)
     out = set()
-    for word in words:
+    for word in _WORD.findall(text):
+        word = _CANON.get(word) or word
         if word in _STOPWORDS:
             continue
         if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
@@ -101,16 +140,30 @@ def tokens(title: str) -> frozenset[str]:
     return frozenset(out)
 
 
-def _score(a: frozenset[str], b: frozenset[str], video: bool = False) -> float:
+def _score(
+    a: frozenset[str], b: frozenset[str], video: bool = False, weight: Mapping[str, float] | None = None, close: bool = False
+) -> float:
     """0 if the headlines are not the same story, otherwise a similarity to rank matches by. `video`: one of the two is a
-    video, matched by the looser VIDEO_ rule as well."""
+    video, matched by the looser VIDEO_ rule as well. `weight` (word -> rarity) and `close` (published within W_WINDOW): a
+    second chance by rare words, for headlines that tell one story in different words."""
     shared = len(a & b)
     if shared < MIN_SHARED:
         return 0.0
     jaccard = shared / len(a | b)
     contained = shared / min(len(a), len(b))
     if jaccard >= JACCARD or contained >= CONTAINMENT:
+        if weight is not None and sum(weight[t] for t in a & b) / sum(weight[t] for t in a | b) < W_FLOOR:
+            return 0.0
         return max(jaccard, contained)
+    if weight is not None and close:
+        w_shared = sum(weight[t] for t in a & b)
+        w_contained = w_shared / min(sum(weight[t] for t in a), sum(weight[t] for t in b))
+        evidence = sum(1 if not t.isdigit() else 2 * (weight[t] >= W_RARE_NUMBER) for t in a & b)
+        if w_shared >= W_SHARED and (
+            (evidence >= W_EVIDENCE and w_contained >= W_CONTAINMENT)
+            or (evidence >= W_EVIDENCE - 1 and w_contained >= W_CONTAINMENT_SHORT)
+        ):
+            return w_contained * JACCARD  # ranks below an unweighted match
     return contained if video and shared >= VIDEO_SHARED and contained >= VIDEO_CONTAINMENT else 0.0
 
 
@@ -122,32 +175,59 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
     toks = [tokens(i["title"]) for i in items]
     videos = [is_video(i) for i in items]
     stamps = [datetime.fromisoformat(i["published"]) for i in items]
+    docs = Counter(word for t in toks for word in t)  # in how many headlines each word appears
+    # 0..1, rare words weigh more; a small batch says nothing about which words are rare, so it has no weights.
+    scale = math.log(max(len(items), 2))
+    weight = (
+        {word: math.log(len(items) / count) / scale + 0.02 for word, count in docs.items()} if len(items) >= MIN_FEED else None
+    )
     members: list[list[int]] = []  # cluster -> item indexes
+    anchors: list[list[int]] = []  # cluster -> its first item (and that of each cluster fused into it)
     index: dict[str, set[int]] = defaultdict(set)  # word -> clusters whose members use it
 
     for n in range(len(items)):
         overlap = Counter(c for word in toks[n] for c in index[word])
-        best, best_score = -1, 0.0
+        scores: dict[int, float] = {}
         for c, count in overlap.items():
-            if count < MIN_SHARED or len(toks[n] & toks[members[c][0]]) < ANCHOR_SHARED:
-                continue  # cheap necessary conditions first
+            if count < MIN_SHARED:
+                continue  # cheap necessary condition first
             # Loosely only between a video and an article: a video already in a story must not bridge it to another one.
             loose = videos[n] or all(videos[m] for m in members[c])
             score = max(
-                (_score(toks[n], toks[m], loose) for m in members[c] if abs(stamps[m] - stamps[n]) <= WINDOW),
+                (
+                    _score(toks[n], toks[m], loose, weight, abs(stamps[m] - stamps[n]) <= W_WINDOW)
+                    for m in members[c]
+                    if abs(stamps[m] - stamps[n]) <= WINDOW
+                ),
                 default=0.0,
             )
-            if score > best_score:
-                best, best_score = c, score
-        if best < 0:
+            # Unless it is a near-twin of a member, the item must also share words with the cluster's first item.
+            if (score >= FUSE_SCORE and not videos[n]) or (
+                score > 0 and any(len(toks[n] & toks[a]) >= ANCHOR_SHARED for a in anchors[c])
+            ):
+                scores[c] = score
+        if scores:
+            best = max(scores, key=lambda c: (scores[c], -c))
+            # A near-twin of a member in each of two clusters: they were split only by the order the items arrived in.
+            fuse = not videos[n] and scores[best] >= FUSE_SCORE
+            for other in sorted(c for c, score in scores.items() if fuse and c != best and score >= FUSE_SCORE):
+                for m in members[other]:
+                    for word in toks[m]:
+                        index[word].discard(other)
+                        index[word].add(best)
+                members[best].extend(members[other])
+                anchors[best].extend(anchors[other])
+                members[other] = []
+        else:
             best = len(members)
             members.append([])
+            anchors.append([n])
         members[best].append(n)
         for word in toks[n]:
             index[word].add(best)
 
     previous = previous or {}
-    groups = [[items[m] for m in idxs] for idxs in sorted(members, key=len, reverse=True)]
+    groups = [[items[m] for m in sorted(idxs)] for idxs in sorted((m for m in members if m), key=len, reverse=True)]
     # Inherited ids first, the biggest cluster getting first claim; then fresh ids, which must not repeat any of them.
     ids: list[str | None] = []
     taken: set[str] = set()
