@@ -44,6 +44,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .chips { display: flex; gap: 8px; overflow-x: auto; padding: 12px 16px; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
 .chips button { flex: none; background: none; border: 1px solid #4a4f56; border-radius: 8px; padding: 6px 12px; font-size: 14px; color: #c4c7cc; }
+.chips button { position: relative; }
+.chips button::after { content: ""; position: absolute; inset: -6px 0; }  /* tap target: 33px -> 45px */
 .chips button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 
 .sec { display: flex; justify-content: space-between; align-items: center; padding: 6px 16px; }
@@ -96,11 +98,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
   display: flex; justify-content: space-around;
   padding: 10px max(10px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
 }
-.tabbar button, .tabbar a { flex: 1 1 0; min-width: 0; background: none; border: 0; padding: 4px 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); text-align: center; }
+.tabbar button, .tabbar a { flex: 1 1 0; min-width: 0; background: none; border: 0; padding: 14px 0; margin: -10px 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); text-align: center; }  /* a 45px tap target; the margin cancels the padding, so the bar keeps its height */
 .tabbar button.on, .tabbar a.on { color: var(--accent); font-weight: 600; }
 .tabbar button:disabled { opacity: .45; cursor: default; }
 
-.ib { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 12px; background: var(--chip); font-size: 17px; }
+.ib { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 12px; background: var(--chip); font-size: 17px; }
 
 .grp { padding: 16px 16px 8px; font-size: 12px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; display: flex; align-items: center; gap: 8px; color: #c4c7cc; }
 .fold-h { width: 100%; background: none; border: 0; font: inherit; font-size: 12px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; justify-content: space-between; cursor: pointer; text-align: left; }
@@ -235,6 +237,7 @@ button.wx-top:focus-visible { outline: 2px solid currentColor; outline-offset: 4
 .tile .tl { font-size: 13px; line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .tile .tn { margin-top: auto; font-size: 12px; color: var(--accent); }
 .ib svg { display: block; }
+.ib::after { content: ""; position: absolute; inset: -3px; }  /* tap target: 38px -> 44px */
 .sc { margin: 0 16px 10px; background: var(--card-bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .sc > * + * { border-top: 1px solid var(--line); }
 .g { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; color: inherit; text-decoration: none; }
@@ -365,3 +368,5 @@ button.wx-top:focus-visible { outline: 2px solid currentColor; outline-offset: 4
 .health .hn { color: var(--muted); font-size: 13px; text-align: right; flex: none; max-width: 55%; }
 .health .failed .hn { color: var(--bad-text); }
 .health .empty .hn { color: var(--warn-text); }
+.sech a.all, .sech button.all { position: relative; }
+.sech a.all::after, .sech button.all::after { content: ""; position: absolute; inset: -18px -10px -8px; }  /* tap target: 18px -> 44px; the heading has 16px of padding above and 8px below, so it never reaches a card */
