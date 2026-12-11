@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 
-from ingest.cluster import cluster_items, is_video, soft_lead, tokens
+from ingest.cluster import MIN_FEED, cluster_items, is_video, soft_lead, tokens
 
 
 def mk(  # noqa: PLR0913
@@ -239,7 +239,7 @@ def test_a_video_joins_its_article_story_on_a_looser_match_and_does_not_lead_it(
 
 def test_the_looser_match_is_only_for_videos_and_a_video_does_not_bridge_two_stories() -> None:
     articles = [
-        mk("a", "Two men shot inside Elgin medical office building", "CBS", T.format("12")),
+        mk("a", "Three men shot inside Elgin medical office building", "CBS", T.format("12")),
         mk("b", "2 shot, 1 other injured in incident at medical office building in Elgin, Illinois", "ABC", T.format("11")),
     ]
     assert len(cluster_items(articles)) == 2
@@ -270,3 +270,153 @@ def test_the_looser_match_is_only_for_videos_and_a_video_does_not_bridge_two_sto
 def test_is_video(title: str, url: str, video: bool) -> None:
     assert is_video({"title": title, "url": url}) is video
     assert soft_lead({"title": title, "url": url, "published": "2026-12-11T00:00:00+00:00"}) is video
+
+
+OLD = "2026-11-01T{}:00:00+00:00"  # outside every window: counts toward how common a word is, but joins no story
+
+
+def stories(*titles: str, context: tuple[str, ...] = ()) -> list[list[str]]:
+    """Cluster the titles (published an hour apart, newest first, each from its own outlet) among unrelated headlines, so
+    that their words are rare in the feed as they are in a real one, plus `context` headlines that make some words common.
+    Return the groups of the titles' own ids."""
+    items = [mk(f"t{i}", title, f"Outlet {i}", T.format(f"{22 - i:02d}")) for i, title in enumerate(titles)]
+    noise = [mk(f"f{i}", f"zq{i}a zq{i}b zq{i}c zq{i}d zq{i}e", f"S{i}", T.format("08")) for i in range(MIN_FEED)]
+    old = [mk(f"o{i}", title, f"Old {i}", OLD.format(f"{i:02d}")) for i, title in enumerate(context)]
+    clusters = cluster_items([*items, *noise, *old])
+    groups = ([i for i in c["items"] if i.startswith("t")] for c in clusters)
+    return sorted(sorted(g) for g in groups if g)
+
+
+def test_tokens_fold_spelling_names_numbers_death_and_live_suffixes() -> None:
+    assert tokens("Two dead at Milwaukee Islamic centre") == tokens("2 killed at Milwaukee Islamic center")
+    assert tokens("Zelenskyy and Putin") == tokens("Zelensky and Putin")
+    assert tokens("Man City sign winger") == tokens("Manchester City sign winger")
+    assert tokens("Storm lashes coast – as it happened") == tokens("Storm lashes coast")
+    assert tokens("Fatal crash") == tokens("Deadly crash") == tokens("Crash dies")  # deaths are one word
+
+
+def test_a_story_worded_differently_is_one_cluster() -> None:
+    assert stories(
+        "Milwaukee Islamic center shooting: one person killed and shooter also dead after 'targeted attack' – as it happened",
+        "Two dead, including gunman, in shooting at Milwaukee Islamic centre",
+        "Two people, including suspected shooter, reported dead at Milwaukee Islamic Center",
+        "Deadly shooting at Milwaukee Islamic center was 'targeted attack,' police say; suspect dead",
+    ) == [["t0", "t1", "t2", "t3"]]
+
+
+def test_a_ceasefire_story_in_different_words_is_one_cluster() -> None:
+    assert stories(
+        "Zelensky says proposed holiday ceasefires an opportunity to 'negotiate a lasting peace'",
+        "Putin and Zelenskyy support proposal for Russia-Ukraine holiday ceasefire",
+        context=tuple(f"Russia and Ukraine trade strikes, talks on a ceasefire stall again, day {i}" for i in range(12)),
+    ) == [["t0", "t1"]]
+
+
+def test_a_count_two_headlines_both_state_joins_them() -> None:
+    assert stories(
+        "Andy Burnham had 54 meetings with Manchester City officials, records show",
+        "PM Burnham details 54 Man City events after criticism",
+        "Burnham promises 'profound' change for struggling families in 10-year plan",
+        context=(*(f"Manchester City beat rivals in derby number {i}" for i in range(8)), "Burnham visits Leeds", "Burnham tax"),
+    ) == [["t0", "t1"], ["t2"]]
+
+
+def test_the_same_names_in_two_different_stories_stay_apart() -> None:
+    # Four shared words, all of them a mayor's name and city, are not evidence of one story.
+    assert stories(
+        "Deadline for Mayor Brandon Johnson to pick new Chicago police superintendent is Saturday",
+        "Chicago Mayor Brandon Johnson abandoning head tax amid stalled budget negotiations",
+    ) == [["t0"], ["t1"]]
+
+
+def test_shootings_in_different_cities_on_one_day_stay_apart() -> None:
+    assert stories(
+        "Two dead, including gunman, in shooting at Milwaukee Islamic centre",
+        "Two dead, including gunman, in Denver synagogue shooting on Saturday",
+        context=tuple(f"Two dead, including gunman, in shooting at place{i} nearby" for i in range(20)),
+    ) == [["t0"], ["t1"]]
+
+
+def test_two_different_ceasefire_and_sanctions_stories_stay_apart() -> None:
+    assert stories(
+        "Putin and Zelenskyy support proposal for Russia-Ukraine holiday ceasefire",
+        "Israel and Hamas agree to Gaza ceasefire as hostages freed",
+        "EU approves new sanctions on Russia over Ukraine war",
+    ) == [["t0"], ["t1"], ["t2"]]
+
+
+def test_a_second_chance_match_needs_headlines_close_in_time() -> None:
+    pair = (
+        "Zelensky says proposed holiday ceasefires an opportunity to 'negotiate a lasting peace'",
+        "Putin and Zelenskyy support proposal for Russia-Ukraine holiday ceasefire",
+    )
+    context = tuple(f"Russia and Ukraine trade strikes, talks on a ceasefire stall again, day {i}" for i in range(12))
+
+    def joined(gap_hours: int) -> bool:
+        a = mk("t0", pair[0], "A", T.format("23"))
+        b = mk(
+            "t1", pair[1], "B", f"2026-11-13T{23 - gap_hours:02d}:00:00+00:00" if gap_hours < 23 else "2026-11-12T22:00:00+00:00"
+        )
+        noise = [mk(f"f{i}", f"zq{i}a zq{i}b zq{i}c zq{i}d zq{i}e", f"S{i}", T.format("08")) for i in range(MIN_FEED)]
+        old = [mk(f"o{i}", t, f"Old {i}", OLD.format(f"{i:02d}")) for i, t in enumerate(context)]
+        clusters = cluster_items([a, b, *noise, *old])
+        return any({"t0", "t1"} <= set(c["items"]) for c in clusters)
+
+    assert joined(1)
+    assert not joined(23)
+
+
+def test_a_phrase_is_replaced_only_as_a_whole_word() -> None:
+    assert tokens("German city of Dresden") == {"german", "city", "dresden"}
+
+
+def test_a_headline_that_twins_two_members_of_each_cluster_fuses_them() -> None:
+    assert stories(
+        "quorra velmex tarnish brolly",
+        "quorra velmex tarnish brolly zinfan",
+        "plinth garotte mondial yeoman",
+        "plinth garotte mondial yeoman sconce",
+        "quorra velmex tarnish brolly zinfan plinth garotte mondial yeoman sconce",
+    ) == [["t0", "t1", "t2", "t3", "t4"]]
+
+
+def test_a_headline_that_twins_only_one_member_of_each_cluster_does_not_chain_them() -> None:
+    # The last headline is a near-twin of "quorra..." and of "plinth..." but of nothing else in their clusters.
+    assert stories(
+        "quorra velmex tarnish brolly",
+        "quorra velmex tarnish lumen skiff drogue",
+        "plinth garotte mondial yeoman",
+        "plinth garotte mondial wicket faro nacre",
+        "quorra velmex tarnish brolly plinth garotte mondial yeoman",
+    ) == [["t0", "t1", "t4"], ["t2", "t3"]]
+
+
+def test_a_headline_about_two_events_does_not_chain_two_stories() -> None:
+    ctx = tuple(f"Russia strikes Ukraine again, day {i}" for i in range(10))
+    groups = stories(
+        "Russian strike on bus kills 20 in Zaporizhzhia",
+        "Russian strike on Zaporizhzhia bus kills at least 25",
+        "Kyiv car bomb kills senior general and three others",
+        "Car bomb in Kyiv kills senior military commander",
+        "Russian strike on Ukraine bus kills 20 as senior general dies in Kyiv car bombing",
+        context=ctx,
+    )
+    assert ["t0", "t1", "t2", "t3"] not in groups and not any({"t0", "t2"} <= set(g) for g in groups)
+
+
+def test_an_archive_clip_or_video_joins_only_on_a_plain_match() -> None:
+    # Different words, same subject: a normal pair would join on rare shared words, an archive piece does not.
+    ctx = tuple(f"Singer news, week {i}" for i in range(10))
+    assert stories(
+        "Don McLean, singer-songwriter behind 'American Pie,' dies at 81",
+        "From the archives: Don McLean on writing 'American Pie'",
+        context=ctx,
+    ) == [["t0"], ["t1"]]
+
+
+def test_a_second_chance_match_needs_two_members_to_join_a_cluster_of_two() -> None:
+    p1 = "quorra velmex tarnish brolly zinfan plinth"
+    p2 = "tarnish brolly zinfan plinth garotte"  # a plain match of p1, and shares only two words with the third
+    third = "quorra velmex tarnish brolly mondial yeoman sconce wicket faro"  # a second-chance match of p1 alone
+    assert stories(p1, third) == [["t0", "t1"]]
+    assert stories(p1, p2, third) == [["t0", "t1"], ["t2"]]
