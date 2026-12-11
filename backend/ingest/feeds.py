@@ -8,6 +8,7 @@ import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET  # noqa: S405  (DOCTYPE/ENTITY declarations are rejected first; see parse_xml)
+from collections import Counter
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
@@ -153,10 +154,8 @@ def _image_url(node: ET.Element) -> str | None:
             ok = kind.startswith("image/")
         else:
             continue
-        safe = _safe_url(url) if ok else None
-        if safe and safe.startswith("http://"):
-            safe = "https://" + safe.removeprefix("http://")  # ESPNcricinfo names its pictures over http
-        if not safe or not safe.startswith("https://"):
+        safe = _https(_safe_url(url)) if ok else None  # ESPNcricinfo names its pictures over http
+        if not safe:
             continue
         width = int(el.get("width", "0")) if el.get("width", "").isdigit() else 0
         if 0 < width < MIN_IMAGE_WIDTH:
@@ -164,6 +163,52 @@ def _image_url(node: ET.Element) -> str | None:
         if best is None or width > best[0]:
             best = (width, safe)
     return best[1] if best else None
+
+
+_NOT_A_PICTURE = re.compile(r"pixel|tracking|spacer|blank\.|1x1|/emoji/|feedburner", re.IGNORECASE)
+
+
+class _FirstImg(HTMLParser):
+    """The src of the first <img> in a piece of article HTML that could be a story picture (entities decoded)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.found: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag != "img" or self.found:
+            return
+        attr = dict(attrs)
+        sizes = [attr.get("width") or "", attr.get("height") or ""]
+        if any(v.isdigit() and int(v) < MIN_IMAGE_WIDTH for v in sizes):
+            return  # a tracking pixel, an icon or an emoji
+        url = _https(_safe_url(attr.get("src")))
+        if url and not _NOT_A_PICTURE.search(url):
+            self.found = url
+
+
+def _https(url: str | None) -> str | None:
+    """An http URL upgraded to https (pictures are only ever fetched over https); anything else that is not https: None."""
+    if url and url.startswith("http://"):
+        url = "https://" + url.removeprefix("http://")
+    return url if url and url.startswith("https://") else None
+
+
+def _inline_image(node: ET.Element, atom: bool) -> str | None:
+    """The first picture inside the entry's article HTML, for feeds that name no media element (The Verge, NPR, 9to5Mac)."""
+    for name in (f"{ATOM}content", f"{ATOM}summary") if atom else (CONTENT, "description"):
+        text = _element_html(node.find(name))
+        if "<img" not in text.lower():
+            continue
+        finder = _FirstImg()
+        try:
+            finder.feed(text[:MAX_INPUT_CHARS])
+            finder.close()
+        except Exception:  # noqa: BLE001, S112  (malformed markup is just markup without a picture)
+            continue
+        if finder.found:
+            return finder.found
+    return None
 
 
 def _parse_date(raw: str | None) -> datetime | None:
@@ -349,6 +394,10 @@ def parse_feed(body: bytes, source: Source) -> list[dict[str, Any]]:
         image = _image_url(node)
         if image:
             item["_image"] = image  # private: the ingest swaps it for `img`, a copy in our own bucket
+        else:
+            inline = _inline_image(node, atom)
+            if inline:
+                item["_image"] = item["_inline"] = inline
         if source.subtopic:
             item["subtopic"] = source.subtopic
         if source.metered:
@@ -358,4 +407,16 @@ def parse_feed(body: bytes, source: Source) -> list[dict[str, Any]]:
             if html_body:
                 item["_html"] = html_body  # private: the ingest turns it into articles.json and removes it from the feed
         items.append(item)
+    return _drop_repeated_inline(items)
+
+
+INLINE_REPEAT = 3  # an inline picture on this many entries of one feed is a banner or a logo, not a story's own
+
+
+def _drop_repeated_inline(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen = Counter(i["_inline"] for i in items if "_inline" in i)
+    for item in items:
+        inline = item.pop("_inline", None)
+        if inline and seen[inline] >= INLINE_REPEAT:
+            item.pop("_image", None)
     return items

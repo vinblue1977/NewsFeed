@@ -17,7 +17,7 @@ from ingest.cluster import cluster_items
 from ingest.config import cached_local_feeds, cached_location, earnings_name, finnhub_key, merged_local_feeds, watch_name
 from ingest.earnings import build_earnings, is_due
 from ingest.espn_pictures import add_pictures
-from ingest.images import attach_images, known_images
+from ingest.images import attach_images, known_images, known_misses, share_cluster_pictures
 from ingest.kernel import build_kernel
 from ingest.markets import build_markets, fetch_quotes
 from ingest.onthisday import build_onthisday
@@ -37,20 +37,23 @@ PUSH_CUTOFF_SECONDS = 70  # past this, no notifications are sent (a push may tak
 WEATHER_EVERY = timedelta(minutes=25)  # the forecast is rebuilt when the last one is this old: every other 15-minute run
 
 
-def previous_state(s3: Any) -> tuple[dict[str, str], dict[str, str]]:
-    """(item id -> cluster id, item id -> picture file) from the feed written last time, so clusters keep their ids and
-    pictures are not fetched twice. Both empty if there is no usable feed."""
+def previous_state(s3: Any) -> tuple[dict[str, str], dict[str, str], dict[str, int]]:
+    """(item id -> cluster id, item id -> picture file, item id -> failed picture tries) from the feed written last time,
+    so clusters keep their ids and pictures are not fetched twice. All empty if there is no usable feed."""
     try:
         body = s3.get_object(Bucket=os.environ["DATA_BUCKET"], Key=f"{os.environ['DATA_PREFIX']}/feed.json")["Body"].read()
         items = json.loads(body)["items"]
-        return {i["id"]: i["cluster"] for i in items if "cluster" in i}, known_images(items)
+        return {i["id"]: i["cluster"] for i in items if "cluster" in i}, known_images(items), known_misses(items)
     except Exception:  # noqa: BLE001  (first run, bad file, no permission: ids are then simply derived afresh)
         logger.warning("could not read the previous feed", exc_info=True)
-        return {}, {}
+        return {}, {}, {}
 
 
 def build_feed(
-    location: dict[str, Any], previous: dict[str, str] | None = None, pictures: dict[str, str] | None = None
+    location: dict[str, Any],
+    previous: dict[str, str] | None = None,
+    pictures: dict[str, str] | None = None,
+    misses: dict[str, int] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None, set[str]]:
     """The feed, the articles document (None if it could not be built) and the ids of the items that came from the alert
     feeds (they are pushed, not published as such). Items flagged `full` are exactly those in the articles document."""
@@ -59,7 +62,9 @@ def build_feed(
     items, status = collect(sources, location["nearby"])
     alert_ids = {i["id"] for i in items if i.pop("_alert", False)}  # the flag never reaches feed.json
     add_pictures(items)  # ESPN's RSS has none; its news API does (fail-soft)
-    add_page_pictures(items, pictures)  # NFL.com's sitemap has none; its story pages do (new stories only, fail-soft)
+    add_page_pictures(
+        items, pictures, misses=misses
+    )  # feeds without pictures: the story page's own (new stories only, fail-soft)
     bodies = {i["id"]: i.pop("_html") for i in items if "_html" in i}  # the raw HTML never goes into feed.json or clustering
     try:
         clusters = cluster_items(items, previous)
@@ -356,8 +361,8 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
     alert_ids: set[str] = set()
     weather_doc: dict[str, Any] | None = None
     try:
-        clusters_before, images_before = previous_state(s3)
-        feed, articles, alert_ids = build_feed(location, clusters_before, images_before)
+        clusters_before, images_before, misses_before = previous_state(s3)
+        feed, articles, alert_ids = build_feed(location, clusters_before, images_before, misses_before)
         failed = [sid for sid, s in feed["sources"].items() if not s["ok"]]
         if len(failed) * 2 > len(feed["sources"]) or not feed["items"]:  # a bad run must not replace a good feed
             raise RuntimeError(f"{len(failed)} of {len(feed['sources'])} sources failed; keeping the previous feed")
@@ -373,12 +378,15 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
                 feed["items"],
                 images_before,
                 fetch_new=time.monotonic() - started < PICTURE_CUTOFF_SECONDS,  # a late run must still write the feed
+                misses=misses_before,
+                first=[c["lead"] for c in feed["clusters"] if len(c["items"]) > 1],  # stories with several sources first
             )
+            share_cluster_pictures(feed["items"], feed["clusters"])
         except Exception:  # noqa: BLE001  (a feed without pictures beats no feed)
             logger.exception("pictures failed; writing the feed without them")
             for item in feed["items"]:
-                item.pop("_image", None)
-                item.pop("img", None)
+                for key in ("_image", "_nopic", "img", "nopic"):
+                    item.pop(key, None)
         s3.put_object(
             Bucket=os.environ["DATA_BUCKET"],
             Key=f"{os.environ['DATA_PREFIX']}/feed.json",

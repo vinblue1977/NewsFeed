@@ -97,7 +97,7 @@ def items() -> list[dict]:
     ]
 
 
-def test_add_page_pictures_looks_only_at_new_nfl_stories() -> None:
+def test_add_page_pictures_looks_only_at_new_stories_without_a_picture() -> None:
     seen: list[str] = []
 
     def get(url: str) -> bytes:
@@ -106,11 +106,38 @@ def test_add_page_pictures_looks_only_at_new_nfl_stories() -> None:
 
     rows = items()
     assert add_page_pictures(rows, {"b": "b.jpg"}, get, NOW) == 1
-    assert seen == ["https://www.nfl.com/news/a"]  # b is already stored, c already has one, d is not NFL.com
-    assert rows[0]["_image"] == IMG
+    # b is already stored, c already has one; d (another publisher) is read too, and names only the placeholder
+    assert sorted(seen) == ["https://www.espn.com/nfl/story/_/id/1/x", "https://www.nfl.com/news/a"]
+    assert rows[0]["_image"] == IMG and "_nopic" not in rows[0]
     assert "_image" not in rows[1]
     assert rows[2]["_image"] == "https://x.test/own.jpg"
-    assert "_image" not in rows[3]
+    assert "_image" not in rows[3] and rows[3]["_nopic"] is True  # read without a usable picture: counted as a miss
+
+
+def test_a_story_that_missed_twice_is_not_read_again() -> None:
+    def get(url: str) -> bytes:
+        raise AssertionError(f"must not read {url}")
+
+    rows = [{"id": "a", "source_id": "cbs", "topic": "us", "url": "https://paper.example/a", "published": FRESH}]
+    assert add_page_pictures(rows, None, get, NOW, misses={"a": page_pictures.MAX_TRIES}) == 0
+    assert "_nopic" not in rows[0]
+
+
+def test_a_page_that_cannot_be_read_counts_as_a_miss() -> None:
+    def boom(_url: str) -> bytes:
+        raise OSError("403")
+
+    rows = [{"id": "a", "source_id": "cbs", "topic": "us", "url": "https://paper.example/a", "published": FRESH}]
+    assert add_page_pictures(rows, None, boom, NOW, misses={"a": 1}) == 0
+    assert rows[0]["_nopic"] is True
+
+
+def test_og_image_from_any_host_skips_a_generic_site_picture() -> None:
+    for name in ("logo.png", "site-default-1200.jpg", "placeholder.webp", "Fallback.jpg"):
+        assert og_image(page(f"https://cdn.paper.example/img/{name}"), any_host=True) is None
+    assert og_image(page("https://cdn.paper.example/logo/story.jpg"), any_host=True) == "https://cdn.paper.example/logo/story.jpg"
+    real = "https://cdn.paper.example/img/defaulted-loans.jpg"  # a word that merely starts like one
+    assert og_image(page(real), any_host=True) == real
 
 
 def test_add_page_pictures_is_fail_soft_and_capped() -> None:
@@ -168,18 +195,19 @@ def test_add_page_pictures_reaches_local_stories_that_link_to_the_publisher(monk
 
     def get(url: str) -> bytes:
         seen.append(url)
-        return page("https://cdn.paper.example/a.jpg")
+        return page(f"https://cdn.paper.example/{url.rsplit('/', 1)[-1]}.jpg")
 
     rows = [
         local("l1", "https://paper.example/story-1"),
         local("l2", "https://news.google.com/rss/articles/CBM1"),  # a redirect, not the publisher's page
-        local("l3", "https://paper.example/story-3", topic="us"),  # not a local story
+        local("l3", "https://paper.example/story-3", topic="us"),  # another publisher's story: read the same way
         local("l4", "https://paper.example/story-4"),
     ]
-    assert add_page_pictures(rows, {"l4": "l4.jpg"}, get, NOW) == 1
-    assert seen == ["https://paper.example/story-1"]
-    assert rows[0]["_image"] == "https://cdn.paper.example/a.jpg"
-    assert all("_image" not in r for r in rows[1:])
+    assert add_page_pictures(rows, {"l4": "l4.jpg"}, get, NOW) == 2
+    assert sorted(seen) == ["https://paper.example/story-1", "https://paper.example/story-3"]
+    assert rows[0]["_image"] == "https://cdn.paper.example/story-1.jpg"
+    assert rows[2]["_image"] == "https://cdn.paper.example/story-3.jpg"
+    assert "_image" not in rows[1] and "_image" not in rows[3]
 
 
 def test_add_page_pictures_drops_a_picture_shared_by_several_local_stories_and_takes_newest_first() -> None:

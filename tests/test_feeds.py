@@ -322,3 +322,45 @@ def test_image_url_upgrades_http_to_https() -> None:
         '<media:content medium="image" url="http://p.example.com/a.jpg" width="1400"/></item>'
     )
     assert _image_url(node) == "https://p.example.com/a.jpg"
+
+
+def _rss(*entries: str) -> bytes:
+    body = "".join(
+        f"<item><title>T{n}</title><link>https://example.com/{n}</link><pubDate>Fri, 13 Nov 2026 12:00:00 GMT</pubDate>{e}</item>"
+        for n, e in enumerate(entries)
+    )
+    ns = 'xmlns:content="http://purl.org/rss/1.0/modules/content/"'
+    return f'<rss version="2.0" {ns}><channel>{body}</channel></rss>'.encode()
+
+
+SRC_PLAIN = Source("t", "Test", "https://example.com/feed", "us")
+
+
+def test_a_feed_without_media_elements_gives_the_first_picture_in_the_article() -> None:
+    entry = (
+        "<description>&lt;img src='https://media.example/tracking/rss-pixel.png' /&gt;"
+        '&lt;img src=\'undefined\' /&gt;&lt;img src="https://i.example/icon.png" width="16" height="16"&gt;'
+        '&lt;img src="http://i.example/story.jpg?a=1&amp;#038;b=2" width="1200"&gt; Text</description>'
+    )
+    assert parse_feed(_rss(entry), SRC_PLAIN)[0]["_image"] == "https://i.example/story.jpg?a=1&b=2"
+    content = '<content:encoded><![CDATA[<p>x</p><img src="https://i.example/c.webp"/>]]></content:encoded>'
+    assert parse_feed(_rss(content), SRC_PLAIN)[0]["_image"] == "https://i.example/c.webp"
+    assert "_image" not in parse_feed(_rss("<description>no picture</description>"), SRC_PLAIN)[0]
+    assert "_image" not in parse_feed(_rss("<description>&lt;img alt='x'&gt;</description>"), SRC_PLAIN)[0]
+
+
+def test_an_atom_entry_gives_the_picture_in_its_content() -> None:
+    body = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>T</title><link href="https://example.com/a"/>'
+        b'<updated>2026-11-13T12:00:00Z</updated><content type="html">&lt;img src="https://i.example/a.jpg"&gt;</content>'
+        b"</entry></feed>"
+    )
+    assert parse_feed(body, SRC_PLAIN)[0]["_image"] == "https://i.example/a.jpg"
+
+
+def test_an_inline_picture_on_many_entries_is_a_banner_and_is_dropped() -> None:
+    banner = '<description>&lt;img src="https://i.example/banner.jpg"&gt;</description>'
+    own = '<description>&lt;img src="https://i.example/own.jpg"&gt;</description>'
+    found = [i.get("_image") for i in parse_feed(_rss(banner, banner, banner, own), SRC_PLAIN)]
+    assert found == [None, None, None, "https://i.example/own.jpg"]
+    assert all("_inline" not in i for i in parse_feed(_rss(own, own), SRC_PLAIN))
