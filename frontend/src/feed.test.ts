@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat } from './feed';
+import { CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, leadOf, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat } from './feed';
 import type { Feed, Item } from './types';
 import type { Story } from './feed';
 
@@ -698,5 +698,43 @@ describe('For you shows each story once', () => {
       when(story('b1', 'india', 'B', 'Delta rail strike'), '09'),
     ];
     expect(sections(list, undefined)[0]?.more.map((s) => s.item.id)).toEqual(['a2', 'b1']);
+  });
+});
+
+describe('leadOf', () => {
+  const mk = (id: string, sources: number, img?: string) => ({ item: { id, title: id, url: 'https://x.test', summary: '', published: '2026-11-16T10:00:00Z', source: id, topic: 'tech' as const, img }, cluster: undefined, sources });
+  const pic = 'a1b2c3d4e5f60789.jpg';
+  it('takes the newest story with a picture', () => {
+    expect(leadOf([mk('a', 1), mk('b', 1, pic), mk('c', 1, pic)])?.item.id).toBe('b');
+  });
+  it('prefers the picture story more outlets cover, the newest of equals', () => {
+    expect(leadOf([mk('a', 1, pic), mk('b', 3, pic), mk('c', 3, pic)])?.item.id).toBe('b');
+  });
+  it('ignores stories past the newest ten', () => {
+    const list = [...Array.from({ length: 10 }, (_, i) => mk(`n${i}`, 1)), mk('late', 5, pic)];
+    expect(leadOf(list)).toBeUndefined();
+  });
+  it('is undefined for an empty list or one with no pictures', () => {
+    expect(leadOf([])).toBeUndefined();
+    expect(leadOf([mk('a', 4)])).toBeUndefined();
+  });
+});
+
+describe('timeBuckets', () => {
+  const at = (id: string, minsAgo: number) => ({ item: item(id, { published: new Date(NOW.getTime() - minsAgo * 60_000).toISOString() }), cluster: undefined, sources: 1 });
+  it('is empty for an empty list', () => {
+    expect(timeBuckets([], NOW)).toEqual([]);
+  });
+  it('cuts at one hour and one day, the boundary going to the older bucket', () => {
+    const out = timeBuckets([at('a', 0), at('b', 59), at('c', 60), at('d', 1439), at('e', 1440), at('f', 5000)], NOW);
+    expect(out.map((b) => [b.label, b.items.map((s) => s.item.id)])).toEqual([['Last hour', ['a', 'b']], ['Past day', ['c', 'd']], ['Earlier', ['e', 'f']]]);
+  });
+  it('leaves out empty buckets and keeps the order', () => {
+    const out = timeBuckets([at('a', 5), at('b', 3000), at('c', 4000)], NOW);
+    expect(out.map((b) => b.label)).toEqual(['Last hour', 'Earlier']);
+    expect(out[1]?.items.map((s) => s.item.id)).toEqual(['b', 'c']);
+  });
+  it('counts a future-dated story as the last hour', () => {
+    expect(timeBuckets([at('a', -30)], NOW)[0]?.label).toBe('Last hour');
   });
 });
