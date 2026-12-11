@@ -192,6 +192,8 @@ class NewsStack(Stack):
             code=ingest_code(),  # backend/ plus the packages of requirements-lambda.txt (infra/bundle.py)
             memory_size=512,  # runs peaked at 243 of 256 MB (Dec 2026); still far inside the Lambda free tier
             retry_attempts=0,  # the schedule is the retry; a failed run must not triple the outbound fetches
+            max_event_age=Duration.seconds(60),  # a busy function retries an async event this long, then drops it
+            reserved_concurrent_executions=1,  # one run at a time: two runs would race on feed.json, clusters and pictures
             timeout=Duration.seconds(90),  # feeds (40 s budget), then pictures (12 s), then the writes
             environment={
                 **env,
@@ -295,11 +297,23 @@ class NewsStack(Stack):
             memory_size=128,
             timeout=Duration.seconds(10),
             reserved_concurrent_executions=1,  # one request at a time; the 16+ character random key is what stops guessing
-            environment={**env, "INGEST_FUNCTION": fn.function_name},
+            environment={**env, "DATA_PREFIX": DATA_PREFIX, "INGEST_FUNCTION": fn.function_name},
             log_group=logs.LogGroup(self, "WatchlistApiLogs", retention=logs.RetentionDays.ONE_WEEK),
         )
         api_fn.add_to_role_policy(
             iam.PolicyStatement(actions=["s3:GetObject", "s3:PutObject"], resources=[data_bucket.arn_for_objects(WATCHLIST_KEY)])
+        )
+        api_fn.add_to_role_policy(  # refresh: the feed's age (HeadObject needs GetObject) and the private counter of manual runs
+            iam.PolicyStatement(
+                actions=["s3:GetObject"],
+                resources=[
+                    data_bucket.arn_for_objects(f"{DATA_PREFIX}/feed.json"),
+                    data_bucket.arn_for_objects(f"{DATA_PREFIX}/fetch-*"),
+                ],
+            )
+        )
+        api_fn.add_to_role_policy(  # the counter (named from a hash of the key: only the prefix is known)
+            iam.PolicyStatement(actions=["s3:PutObject"], resources=[data_bucket.arn_for_objects(f"{DATA_PREFIX}/fetch-*")])
         )
         for role_fn in (fn, api_fn):  # without ListBucket, S3 answers a missing key with AccessDenied instead of NoSuchKey
             role_fn.add_to_role_policy(iam.PolicyStatement(actions=["s3:ListBucket"], resources=[data_bucket.bucket_arn]))
@@ -357,6 +371,12 @@ class NewsStack(Stack):
             api_fn,
             [
                 reason("AwsSolutions-IAM4", "Basic execution role only writes this function's logs", [LOGS_POLICY]),
+                reason(
+                    "AwsSolutions-IAM5",
+                    "The daily counter of manual runs is one private file under data/fetch-*; its name is a hash of the key, "
+                    "unknown at deploy time",
+                    [RegexAppliesTo(regex=r"/^Resource::.*/data/fetch-\*$/g")],
+                ),
             ],
             apply_to_children=True,
         )

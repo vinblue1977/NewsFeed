@@ -33,6 +33,7 @@ from ingest.watchlist import read_alerts, read_watchlist
 from ingest.weather import build_weather
 
 logger = logging.getLogger()
+MANUAL_MAX_AGE = 15  # a pull-to-refresh run still queued after this many seconds is dropped
 PICTURE_CUTOFF_SECONDS = 50  # past this, no new pictures are fetched (the Lambda timeout is 90 s)
 PUSH_CUTOFF_SECONDS = 70  # past this, no notifications are sent (a push may take 5 s per message)
 WEATHER_EVERY = timedelta(minutes=25)  # the forecast is rebuilt when the last one is this old: every other 15-minute run
@@ -334,6 +335,12 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
     is open, and once after it closes). Those are fetched alongside the feed and
     written even when the feed run is rejected, so none of them holds up another."""
     started = time.monotonic()
+    at = event.get("at")
+    if event.get("manual") is True and isinstance(at, int | float) and time.time() - at > MANUAL_MAX_AGE:
+        # a pull-to-refresh run that waited behind another run (the function runs one at a time): the scheduled run it
+        # waited for has already refreshed the feed, so a late run would only repeat the work
+        logger.info("manual run dropped: queued too long")
+        return {"status": "skipped"}
     if event.get("only") == "push-test":  # by hand only: one test message, nothing else runs
         result = send_push_test()
         return {"status": "ok" if result == "sent" else "failed", "push": result}

@@ -67,7 +67,7 @@ async function cacheFirst(event, name, max) {
 }
 
 /** The private watchlist quotes and earnings are named after a hash of the secret key: never kept on the device. */
-const PRIVATE = /^\/data\/(watch|earn)-/;
+const PRIVATE = /^\/data\/(watch|earn|fetch)-/;
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
