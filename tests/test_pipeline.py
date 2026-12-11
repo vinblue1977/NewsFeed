@@ -238,7 +238,7 @@ class FakeS3:
 
 @pytest.fixture(autouse=True)
 def no_side_documents(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The side-document builders (weather, markets, scores, schedule) reach the network: tests start with them down."""
+    """The side-document builders (weather, markets, scores, schedule, kernel) reach the network: tests start with them down."""
 
     def down(*args: Any) -> dict[str, Any]:
         raise RuntimeError("down")
@@ -247,6 +247,7 @@ def no_side_documents(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(handler_module, "build_markets", down)
     monkeypatch.setattr(handler_module, "build_scores", down)
     monkeypatch.setattr(handler_module, "build_schedule", down)
+    monkeypatch.setattr(handler_module, "build_kernel", down)
     monkeypatch.setattr(handler_module, "build_onthisday", down)
 
 
@@ -295,6 +296,37 @@ def test_handler_survives_a_weather_failure(monkeypatch: pytest.MonkeyPatch) -> 
     result = handler_module.handler({}, object())
     assert result["status"] == "ok" and result["weather"] == "failed"
     assert [p["Key"] for p in s3.puts] == ["data/articles.json", "data/feed.json"]
+
+
+def test_handler_writes_the_kernel_document_and_a_kernel_failure_changes_nothing_else(monkeypatch: pytest.MonkeyPatch) -> None:
+    s3 = FakeS3()
+    _weather_handler_setup(monkeypatch, s3)
+    monkeypatch.setattr(handler_module, "build_kernel", lambda: {"generated": "k", "rows": []})
+    result = handler_module.handler({}, object())
+    assert result["kernel"] == "ok" and "data/kernel.json" in [p["Key"] for p in s3.puts]
+    s3 = FakeS3()
+    _weather_handler_setup(monkeypatch, s3)
+    monkeypatch.setattr(handler_module, "build_kernel", lambda: (_ for _ in ()).throw(RuntimeError("kernel.org is down")))
+    result = handler_module.handler({}, object())
+    assert result["status"] == "ok" and result["kernel"] == "failed"
+    assert [p["Key"] for p in s3.puts] == ["data/articles.json", "data/feed.json"]
+
+
+class OnThisDayS3(FakeS3):
+    """An S3 whose on-this-day file is `previous` (a dict), missing (None) or unreadable ("error")."""
+
+    def __init__(self, previous: dict[str, Any] | str | None) -> None:
+        super().__init__()
+        self.previous = previous
+
+    def get_object(self, **kw: Any) -> Any:
+        if not kw["Key"].endswith("onthisday.json"):
+            raise OSError("no previous feed")
+        if self.previous is None:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        if self.previous == "error":
+            raise ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
+        return {"Body": io.BytesIO(json.dumps(self.previous).encode())}
 
 
 def _on_this_day_run(

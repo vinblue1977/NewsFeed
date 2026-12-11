@@ -18,6 +18,7 @@ from ingest.config import cached_local_feeds, cached_location, earnings_name, fi
 from ingest.earnings import build_earnings, is_due
 from ingest.espn_pictures import add_pictures
 from ingest.images import attach_images, known_images
+from ingest.kernel import build_kernel
 from ingest.markets import build_markets, fetch_quotes
 from ingest.onthisday import build_onthisday
 from ingest.onthisday import is_due as onthisday_is_due
@@ -82,7 +83,7 @@ def build_feed(
 
 
 def soft(name: str, build: Callable[[], dict[str, Any]]) -> dict[str, Any] | None:
-    """A side document (weather, markets, scores, on this day), or None. Fail-soft: trouble is logged, never raised."""
+    """A side document (weather, markets, scores, kernel, on this day), or None. Fail-soft: trouble is logged, never raised."""
     try:
         return build()
     except Exception:  # noqa: BLE001  (a missing side document must not fail the ingest run; its old file stays)
@@ -255,7 +256,7 @@ def send_push_test() -> str:
 
 def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
     """EventBridge entry point. Writes data/feed.json (kept as is if more than half the sources failed), plus weather.json,
-    scores.json, onthisday.json and the private watchlist quotes. Those are fetched alongside the feed and
+    scores.json, kernel.json, onthisday.json and the private watchlist quotes. Those are fetched alongside the feed and
     written even when the feed run is rejected, so none of them holds up another."""
     started = time.monotonic()
     if event.get("only") == "push-test":  # by hand only: one test message, nothing else runs
@@ -272,6 +273,7 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
     side = {
         "weather": pool.submit(soft, "weather", lambda: build_weather(location["lat"], location["lon"])),
         "scores": pool.submit(soft, "scores", build_scores),
+        "kernel": pool.submit(soft, "kernel", build_kernel),
     }
     if onthisday_needed(s3):  # once a day
         side["onthisday"] = pool.submit(soft, "onthisday", build_onthisday)
