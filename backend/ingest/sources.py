@@ -184,6 +184,7 @@ SOURCES: tuple[Source, ...] = (
     ),
     _s("espn-nfl", "ESPN", "https://www.espn.com/espn/rss/nfl/news", "sports", "nfl"),
     _s("cricinfo", "ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports", "cricket"),
+    _s("espn-tennis", "ESPN", "https://www.espn.com/espn/rss/tennis/news", "sports", "tennis"),
     _s("guardian-tennis", "The Guardian", "https://www.theguardian.com/sport/tennis/rss", "sports", "tennis"),
     # Entertainment (Browse tiles only: bollywood, south, hollywood)
     _s("bollywoodhungama", "Bollywood Hungama", "https://www.bollywoodhungama.com/rss/news.xml", "entertainment", "bollywood"),
