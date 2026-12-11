@@ -214,6 +214,15 @@ class NewsStack(Stack):
         fn.add_to_role_policy(  # last run's NFL schedule, so it is rebuilt only every few hours
             iam.PolicyStatement(actions=["s3:GetObject"], resources=[data_bucket.arn_for_objects(f"{DATA_PREFIX}/schedule.json")])
         )
+        fn.add_to_role_policy(  # last run's weather, on-this-day facts and kernel table, so each is rebuilt only when due
+            iam.PolicyStatement(
+                actions=["s3:GetObject"],
+                resources=[data_bucket.arn_for_objects(f"{DATA_PREFIX}/{d}.json") for d in ("weather", "onthisday", "kernel")],
+            )
+        )
+        fn.add_to_role_policy(  # last run's private quotes (named from a hash of a secret: only the prefix is known)
+            iam.PolicyStatement(actions=["s3:GetObject"], resources=[data_bucket.arn_for_objects(f"{DATA_PREFIX}/watch-*")])
+        )
         fn.add_to_role_policy(  # the saved watchlist symbols
             iam.PolicyStatement(actions=["s3:GetObject"], resources=[data_bucket.arn_for_objects(WATCHLIST_KEY)])
         )
@@ -247,17 +256,22 @@ class NewsStack(Stack):
         fn.add_to_role_policy(  # the private push state (sent story ids; named from a hash of a secret: only the prefix is known)
             iam.PolicyStatement(actions=["s3:GetObject"], resources=[data_bucket.arn_for_objects(f"{DATA_PREFIX}/push-*")])
         )
-        events.Rule(
-            self,
-            "IngestSchedule",
-            schedule=events.Schedule.cron(minute="0/15"),  # on the quarter hours (:00, :15, :30, :45), as requested
-            targets=[targets.LambdaFunction(fn)],  # pyright: ignore[reportArgumentType]
-        )
+        # Every 15 minutes by day, every 30 overnight (midnight to 5:59 AM Chicago), to halve the night's S3 writes. Cron is UTC
+        # only: 06:00-11:59 UTC is midnight-5:59 AM in Central standard time; in daylight time it shifts to 1:00-6:59 AM.
+        # "IngestSchedule" keeps its id so the deployed rule is updated, not replaced.
+        for rule_id, minute, hours in (("IngestSchedule", "0/15", "0-5,12-23"), ("IngestScheduleNight", "0/30", "6-11")):
+            events.Rule(
+                self,
+                rule_id,
+                schedule=events.Schedule.cron(minute=minute, hour=hours),
+                targets=[targets.LambdaFunction(fn)],  # pyright: ignore[reportArgumentType]
+            )
 
-        # Quotes every 5 minutes while an exchange may be open (weekdays, UTC): India 03:00-10:55, US 08:00-21:55 (from 4:00 AM
-        # Eastern in summer time, for the pre-market read). The run writes nothing if no market is open and there is no
-        # pre-market read, so the wide windows (DST, holidays) cost a probe, not a write.
-        for rule_id, hours in (("MarketsIndia", "3-10"), ("MarketsUS", "8-21")):
+        # Quotes every 5 minutes while an exchange may be open (weekdays, UTC): India from 03:00, US 08:00-21:55 (from 4:00 AM
+        # Eastern in summer time, for the pre-market read). The two windows do not overlap: every run refreshes all the symbols,
+        # so the US rule covers India's 08:00-10:55 too. The run writes nothing if no market is open and there is no pre-market
+        # read, so the wide windows (DST, holidays) cost a probe, not a write.
+        for rule_id, hours in (("MarketsIndia", "3-7"), ("MarketsUS", "8-21")):
             events.Rule(
                 self,
                 rule_id,
@@ -331,9 +345,10 @@ class NewsStack(Stack):
                 reason("AwsSolutions-IAM4", "Basic execution role only writes this function's logs", [LOGS_POLICY]),
                 reason(
                     "AwsSolutions-IAM5",
-                    "Write access is limited to the data/ prefix of one bucket; reads of the private earnings and push-state "
-                    "files are limited to data/earn-* and data/push-* (names are hashes of a secret, unknown at deploy time)",
-                    [RegexAppliesTo(regex=r"/^Resource::.*/data/(earn-|push-)?\*$/g")],
+                    "Write access is limited to the data/ prefix of one bucket; reads of the private earnings, push-state and "
+                    "quotes files are limited to data/earn-*, data/push-* and data/watch-* (names are hashes of a secret, "
+                    "unknown at deploy time)",
+                    [RegexAppliesTo(regex=r"/^Resource::.*/data/(earn-|push-|watch-)?\*$/g")],
                 ),
             ],
             apply_to_children=True,

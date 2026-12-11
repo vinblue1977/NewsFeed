@@ -49,7 +49,7 @@ export interface Scores {
 
 export type Sport = 'nfl' | 'tennis' | 'cricket';
 
-const MAX_AGE_MS = 30 * 60 * 1000;
+const MAX_AGE_MS = 45 * 60 * 1000;  // overnight the ingest runs every 30 minutes; a run takes up to 90 s
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 const MAX_TEXT = 80;  // names and details
 const MAX_LINE = 200;  // cricket lines end with the score, and ids can be URLs: cut them at the backend's limit, not at a display width

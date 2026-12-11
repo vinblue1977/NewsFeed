@@ -110,6 +110,18 @@ export function isFresh(generated: string, now: Date): boolean {
   return age > -CLOCK_SKEW_MS && age < MAX_AGE_MS;  // NaN (an unreadable date) and a date far in the future are not fresh
 }
 
+const CLOSED_MAX_AGE_MS = 4 * 24 * 3600_000;  // the longest close (a weekend plus a holiday) with a margin
+
+/** Whether the quotes can be shown as current: fresh, or a closed market's last quotes. While every market is closed the
+ * ingest writes the closing quotes once and then leaves the file alone, so an old file with nothing open (and no pre-market
+ * read) is the close, not a stopped ingest; past a few days it is flagged anyway. */
+export function isCurrent(markets: Markets, now: Date): boolean {
+  if (isFresh(markets.generated, now)) return true;
+  const age = now.getTime() - new Date(markets.generated).getTime();
+  const closed = !markets.tickers.some((q) => q.open) && !markets.premarket;
+  return closed && age > -CLOCK_SKEW_MS && age < CLOSED_MAX_AGE_MS;  // also false for NaN
+}
+
 const CURRENCY: Record<string, string> = { USD: '$', INR: '₹', EUR: '€', GBP: '£', JPY: '¥' };
 
 export function formatPrice(price: number): string {
