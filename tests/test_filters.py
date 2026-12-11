@@ -176,3 +176,61 @@ def test_an_unrelated_local_story_is_in_season() -> None:
 )
 def test_cnbc_club_trades_are_promo_even_through_google_news(title: str) -> None:
     assert block_reason(story(title, "https://news.google.com/rss/articles/x", domain="cnbc.com")) == "promo"
+
+
+SG = "https://www.slashgear.com/2000000/some-post/"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "4 Bosch Tools With Deep Discounts At Acme Tools In December 2026",
+        "4 Husky Hand Tools With Deep Discounts In December 2026",
+        "5 DeWalt Tool Sets Under $300 That Make A Great Holiday Gift",
+    ],
+)
+def test_slashgear_deal_posts_are_promo(title: str) -> None:
+    assert block_reason(story(title, SG, domain="slashgear.com")) == "promo"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Gator Blades Vs. Mulching Blades: Which Is Best For Your Lawn?",
+        "Why Hawaii Has Interstate Highways (Even Though It's Not Connected To Other States)",
+        "Why Are Gas Stations Built So Close To Each Other?",
+        "Can You Sharpen Your Robot Lawn Mower's Blades?",
+        "What's The Difference Between Michelin X-Ice And Pilot Alpin Winter Tires?",
+    ],
+)
+def test_slashgear_evergreen_explainers_are_noise(title: str) -> None:
+    assert block_reason(story(title, SG, domain="slashgear.com")) == "noise"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Ford's Affordable New Frontline Truck Is A Pickup Without All The Bells & Whistles",
+        "Can A Hybrid Car's Battery Power Your Home In An Emergency Or Blackout?",
+        "China's Newest Humanoid Robot Is Built For The Battlefield",
+        "FTC Says Scammers Are Using New Tech To Impersonate Grandkids",
+        "Why Ford Is Recalling 400,000 Trucks",
+        "Why Ford Has Been Fined By The NHTSA Again",
+        "Ford Is Offering Discounts On The Mustang Mach-E For Tesla Owners",
+        "Elon Musk's Gift To The Smithsonian Is A Falcon 9 Booster",
+        "Can You Use Apple CarPlay In The New Mustang? Ford Confirms",
+    ],
+)
+def test_slashgear_real_news_passes(title: str) -> None:
+    assert block_reason(story(title, SG, domain="slashgear.com")) is None
+
+
+def test_slashgear_rules_do_not_apply_to_other_sites() -> None:
+    assert block_reason(story("Why the Fed held rates", "https://www.reuters.com/a", domain="reuters.com")) is None
+    verge = story("Apple vs. Epic: Which side won the ruling", "https://www.theverge.com/a", domain="theverge.com")
+    assert block_reason(verge) is None
+
+
+def test_finance_discount_titles_pass_on_other_sites() -> None:
+    intel = story("Intel shares trade at a deep discount to TSMC", "https://www.reuters.com/a", domain="reuters.com")
+    assert block_reason(intel) is None

@@ -182,6 +182,7 @@ button.wx-top:focus-visible { outline: 2px solid currentColor; outline-offset: 4
 /* Pictures and topic sections */
 .pic { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; background: var(--chip); }
 .thumb { width: 84px; height: 84px; flex: none; object-fit: cover; border-radius: 10px; background: var(--chip); }
+.thumb.ph { display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 700; color: #fff; user-select: none; }
 .row.has-img { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
 .row.has-img .t { flex: 1; min-width: 0; }
 .lead { display: block; padding: 4px 16px 10px; }
