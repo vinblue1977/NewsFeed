@@ -7,6 +7,7 @@ import { type Kernel, parseKernel } from './kernel';
 import { type OnThisDay, parseOnThisDay } from './onthisday';
 import { parseSchedule, type Schedule } from './schedule';
 import { parseScores, type Scores } from './scores';
+import type { RefreshStatus } from './fetchflow';
 import { parseWeather, type Weather } from './weather';
 
 export const FEED_URL = '/data/feed.json';
@@ -140,5 +141,25 @@ export async function watchlistAlerts(key: string, alerts?: PriceAlert[]): Promi
     return response.ok ? readAlerts(((await response.json()) as { alerts?: unknown }).alerts) : undefined;
   } catch {
     return undefined;
+  }
+}
+
+export const REFRESH_API = '/api/refresh';
+
+/** Ask the server to run the ingest now. Resolves to its answer, or 'error' for a wrong key, no network or an answer that
+ * makes no sense (the page just keeps what it has). The key goes in the body, never in a URL. */
+export async function requestRefresh(key: string): Promise<RefreshStatus> {
+  if (!WATCH_KEY.test(key)) return 'error';
+  try {
+    const response = await fetch(REFRESH_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key }),
+    });
+    if (!response.ok) return 'error';
+    const status = ((await response.json()) as { status?: unknown } | null)?.status;
+    return status === 'started' || status === 'fresh' || status === 'limit' ? status : 'error';
+  } catch {
+    return 'error';
   }
 }

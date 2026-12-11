@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { FEED_URL, loadFeed, loadKernel, loadOnThisDay, loadScores, loadWatchlist, loadWeather, watchFile, watchlistSymbols } from './api';
+import { FEED_URL, loadFeed, loadKernel, loadOnThisDay, loadScores, loadWatchlist, loadWeather, requestRefresh, watchFile, watchlistSymbols } from './api';
 
 const reply = (body: unknown, ok = true, status = 200) => vi.fn().mockResolvedValue({ ok, status, json: () => Promise.resolve(body) });
 
@@ -122,5 +122,35 @@ describe('loadScores', () => {
     expect(await loadScores()).toBeUndefined();
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     expect(await loadScores()).toBeUndefined();
+  });
+});
+
+describe('requestRefresh', () => {
+  const key = 'a1b2c3d4e5f6a7b8';
+  it('posts the key in the body and returns the status', async () => {
+    const fetchMock = reply({ status: 'started' });
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await requestRefresh(key)).toBe('started');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/refresh');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ key });
+    for (const status of ['fresh', 'limit'] as const) {
+      vi.stubGlobal('fetch', reply({ status }));
+      expect(await requestRefresh(key)).toBe(status);
+    }
+  });
+  it('is error for a bad key, a refusal, nonsense or no network', async () => {
+    expect(await requestRefresh('short')).toBe('error');
+    vi.stubGlobal('fetch', reply({ status: 'error' }));
+    expect(await requestRefresh(key)).toBe('error');
+    vi.stubGlobal('fetch', reply({ error: 'forbidden' }, false, 403));
+    expect(await requestRefresh(key)).toBe('error');
+    for (const body of [{ status: 'weird' }, { status: 5 }, null, 'x']) {
+      vi.stubGlobal('fetch', reply(body));
+      expect(await requestRefresh(key)).toBe('error');
+    }
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    expect(await requestRefresh(key)).toBe('error');
   });
 });

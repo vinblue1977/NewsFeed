@@ -232,7 +232,7 @@ def test_ingest_can_read_back_only_the_feed_the_watchlist_and_the_private_files(
         stmt
         for policy in template.find_resources("AWS::IAM::Policy").values()
         for stmt in policy["Properties"]["PolicyDocument"]["Statement"]
-        if stmt["Action"] == "s3:GetObject"
+        if stmt["Action"] == "s3:GetObject" and "IngestServiceRole" in json.dumps(policy["Properties"]["Roles"])
     ]
     assert len(statements) == 1 or len({json.dumps(x, sort_keys=True) for x in statements}) == len(statements)
     keys = sorted(
@@ -370,3 +370,32 @@ def test_both_functions_may_list_the_data_bucket_so_a_missing_watchlist_is_not_a
     template = _synthesized(ACCOUNT)[1]
     policies = json.dumps(template.find_resources("AWS::IAM::Policy"))
     assert policies.count('"s3:ListBucket"') == 2
+
+
+def _statements(template: Template, role_prefix: str) -> list[dict]:
+    out: list[dict] = []
+    for res in template.find_resources("AWS::IAM::Policy").values():
+        if role_prefix in json.dumps(res["Properties"]["Roles"]):
+            out += res["Properties"]["PolicyDocument"]["Statement"]
+    return out
+
+
+def test_ingest_runs_one_at_a_time_and_drops_an_async_event_that_waited_a_minute() -> None:
+    template = _synthesized(ACCOUNT)[1]
+    ingest = next(r for n, r in template.find_resources("AWS::Lambda::Function").items() if n.startswith("Ingest"))
+    assert ingest["Properties"]["ReservedConcurrentExecutions"] == 1
+    template.has_resource_properties(
+        "AWS::Lambda::EventInvokeConfig", {"MaximumEventAgeInSeconds": 60, "MaximumRetryAttempts": 0}
+    )
+
+
+def test_the_endpoint_may_read_only_the_feed_and_touch_only_the_counter() -> None:
+    template = _synthesized(ACCOUNT)[1]
+    statements = _statements(template, "WatchlistApi")
+    reads = [s for s in statements if s["Action"] == "s3:GetObject"]
+    writes = [s for s in statements if s["Action"] == "s3:PutObject"]
+    assert any(len(s["Resource"]) == 2 if isinstance(s["Resource"], list) else False for s in reads)
+    flat = json.dumps(reads + writes)
+    assert "/data/feed.json" in flat and "/data/fetch-*" in flat
+    assert "/data/*" not in flat.replace("/data/fetch-*", "")  # no broad data/ access
+    assert sum("/data/fetch-*" in json.dumps(s["Resource"]) for s in writes) == 1

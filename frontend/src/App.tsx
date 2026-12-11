@@ -1,7 +1,7 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
-import { loadEarnings, loadFeed, loadKernel, loadOnThisDay, loadSchedule, loadScores, loadWatchlist, loadWeather, watchlistAlerts, watchlistSymbols } from './api';
+import { loadEarnings, loadFeed, loadKernel, loadOnThisDay, loadSchedule, loadScores, loadWatchlist, loadWeather, requestRefresh, watchlistAlerts, watchlistSymbols } from './api';
 import { formatAlerts, parseAlertText, type PriceAlert } from './alerts';
 import { useChrome } from './chrome';
 import { type Kernel, kernelFresh, kernelTitle } from './kernel';
@@ -15,7 +15,8 @@ import { dayKey, loadRead, markRead } from './briefing';
 import { dividerAt, dividerLabel, loadLastVisit, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
 import type { Route, Section, Story } from './feed';
 import { activePreMarket, dayRange, earningDate, earningDay, EARNINGS_DAYS, type Earning, type Earnings, earningTime, epsLabel, etClock, formatMove, historyChange, isCurrent as marketsCurrent, isMarketNews, marketPhase, earningsToday, preMarketLabel, type PreMarket, signedPercent, stripMoves, type Markets, priceLabel, type Quote, sparkline, upcoming, watchTerms } from './markets';
-import { FAILED, pullMessage, usePullToRefresh } from './pull';
+import { FAILED, pullMessage, UPDATED, usePullToRefresh } from './pull';
+import { CHECKING, declinedMessage, FETCH_FAILED, fetchedMessage, newStoryCount, NOTE_MS, waitForNewer } from './fetchflow';
 import { httpsOrigin, PUSH_NOTES, PUSH_SUMMARY, PUSH_TOPICS, pushState, registration, validTime, type PushEnv, type PushPrefs, type PushTopic, type Subscription } from './push';
 import { disable as disablePush, enable as enablePush, readEnv } from './pushClient';
 import { MAX_MUTED, MAX_MUTED_CHARS, MIN_MUTED_CHARS, withMutedWord, withoutMuted } from './mute';
@@ -269,7 +270,7 @@ function PullIndicator({ distance, spinning, status }: { distance: number; spinn
         </div>
       )}
       <div class="pullnote" role="status" aria-live="polite">
-        {status && <span class={status === FAILED ? 'bad' : undefined}>{status}</span>}
+        {status && <span class={status === FAILED || status === FETCH_FAILED ? 'bad' : undefined}>{status}</span>}
       </div>
     </>
   );
@@ -1385,6 +1386,7 @@ export function App() {
   const staleRetries = useRef(0);
   const staleTimer = useRef<number | undefined>(undefined);
   const shownGenerated = useRef<string | undefined>(undefined);  // the feed on screen, for the error path
+  const shownIds = useRef<ReadonlySet<string>>(new Set());  // its story ids, to count what a fetch brought
   const latestFeed = useRef<Promise<string | undefined> | undefined>(undefined);  // the newest feed request, for a pull whose own request was overtaken
   /** Only the feed: the retry must not repeat the weather and scores requests on a weak signal. Settles with the `generated` it got, or undefined if it failed. */
   const refreshFeed = (): Promise<string | undefined> => {
@@ -1401,6 +1403,7 @@ export function App() {
         if (mine !== latest.current) return feed.generated;
         if (feed.generated !== shownGenerated.current) staleRetries.current = 0;  // new data: a new budget
         shownGenerated.current = feed.generated;
+        shownIds.current = new Set(feed.items.map((i) => i.id));
         setLoad({ state: 'ready', feed });
         warmPictures(feed);  // so the top stories still have their pictures with no signal
         retryIfStale();  // a weak signal on opening makes the service worker hand back the kept copy after 4 s: ask again
@@ -1580,18 +1583,61 @@ export function App() {
   }, [screenKey]);
   const marketsRef = useRef(markets);
   marketsRef.current = markets;
-  const pull = usePullToRefresh(route.kind === 'home' || route.kind === 'local' || route.kind === 'discovery' || route.kind === 'sports' || route.kind === 'films' || route.kind === 'markets', () => {
+  const [fetchNote, setFetchNote] = useState<string | undefined>(undefined);  // the status bar of a real fetch (For you only)
+  const fetchRun = useRef(0);  // a newer pull makes an older fetch stop
+  const fetchTimer = useRef<number | undefined>(undefined);
+  /** Pull on For you: make the server run the ingest, watch the feed until it changes, then show what came. Never throws. */
+  const fetchNow = async (key: string): Promise<void> => {
+    const run = ++fetchRun.current;
+    const live = () => run === fetchRun.current;
+    const before = shownGenerated.current;
+    const beforeIds = shownIds.current;
+    clearTimeout(fetchTimer.current);
+    setFetchNote(CHECKING);
+    const finish = (message: string) => {
+      if (!live()) return;
+      setFetchNote(message);
+      fetchTimer.current = window.setTimeout(() => setFetchNote(undefined), NOTE_MS);
+    };
+    try {
+      const status = await requestRefresh(key);
+      if (!live()) return;
+      const declined = declinedMessage(status);
+      homeMarketsAt.current = Date.now();
+      if (declined !== undefined) {  // nothing was started: the usual re-download
+        const [after] = await Promise.all([refresh(), refreshMarkets()]);
+        finish(after !== undefined && after !== before ? UPDATED : declined);
+        return;
+      }
+      const feed = await waitForNewer(() => loadFeed(), before, () => !live());
+      if (!live()) return;
+      await Promise.all([refresh(), refreshMarkets()]);  // puts the new feed (and weather, quotes) on screen
+      if (!feed) { finish(FETCH_FAILED); return; }  // the last look above still picks up a run that landed late
+      finish(before === undefined ? UPDATED : fetchedMessage(newStoryCount(beforeIds, feed.items), before));  // nothing on screen before: no count
+    } catch {
+      finish(FETCH_FAILED);
+    }
+  };
+  useEffect(() => () => { fetchRun.current = -1; clearTimeout(fetchTimer.current); }, []);
+  const pullState = usePullToRefresh(route.kind === 'home' || route.kind === 'local' || route.kind === 'discovery' || route.kind === 'sports' || route.kind === 'films' || route.kind === 'markets', () => {
     setNow(new Date());
     if (routeRef.current.kind === 'markets') {
       const hasKey = settingsRef.current.watchKey !== '';
       const before = marketsRef.current?.generated;
       return refreshMarkets().then((after) => (hasKey ? pullMessage(before, after, true) : undefined));  // no key: nothing to report
     }
+    if (routeRef.current.kind === 'home' && WATCH_KEY.test(settingsRef.current.watchKey)) {
+      void fetchNow(settingsRef.current.watchKey);  // its own status bar: the spinner only acknowledges the pull
+      return Promise.resolve(undefined);
+    }
+    fetchRun.current += 1;  // a plain pull elsewhere ends a fetch still being watched
+    setFetchNote(undefined);
     const before = shownGenerated.current;
     const asks: Promise<string | undefined>[] = [refresh()];
     if (routeRef.current.kind === 'home') { homeMarketsAt.current = Date.now(); asks.push(refreshMarkets()); }  // the strip on For you: a pull always asks
     return Promise.all(asks).then(([after]) => pullMessage(before, after));
   });
+  const pull = { ...pullState, status: pullState.status ?? (route.kind === 'home' ? fetchNote : undefined) };
   const chrome = useChrome(route.kind === 'story', screenKey);
   const date = now.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 
