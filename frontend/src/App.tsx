@@ -15,7 +15,7 @@ import { dayKey, loadRead, markRead } from './briefing';
 import { dividerAt, dividerLabel, loadLastVisit, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
 import type { Route, Section, Story } from './feed';
 import { activePreMarket, dayRange, earningDate, earningDay, EARNINGS_DAYS, type Earning, type Earnings, earningTime, epsLabel, etClock, formatMove, historyChange, isCurrent as marketsCurrent, isMarketNews, marketPhase, earningsToday, preMarketLabel, type PreMarket, signedPercent, stripMoves, type Markets, priceLabel, type Quote, sparkline, upcoming, watchTerms } from './markets';
-import { usePullToRefresh } from './pull';
+import { FAILED, pullMessage, usePullToRefresh } from './pull';
 import { httpsOrigin, PUSH_NOTES, PUSH_SUMMARY, PUSH_TOPICS, pushState, registration, validTime, type PushEnv, type PushPrefs, type PushTopic, type Subscription } from './push';
 import { disable as disablePush, enable as enablePush, readEnv } from './pushClient';
 import { MAX_MUTED, MAX_MUTED_CHARS, MIN_MUTED_CHARS, withMutedWord, withoutMuted } from './mute';
@@ -259,13 +259,19 @@ function StoryScreen({ feed, id, now, canGoBack, chromeHidden }: { feed: Feed; i
   );
 }
 
-function PullIndicator({ distance, spinning }: { distance: number; spinning: boolean }) {
-  if (distance === 0 && !spinning) return null;
+function PullIndicator({ distance, spinning, status }: { distance: number; spinning: boolean; status: string | undefined }) {
   return (
-    <div class={spinning ? 'pull spin' : 'pull'} style={{ transform: `translateY(${spinning ? 36 : distance * 0.6}px)`, opacity: spinning ? 1 : Math.min(1, distance / 70) }}
-      role="status" aria-label={spinning ? 'Refreshing' : 'Pull to refresh'}>
-      <span aria-hidden="true">{spinning ? '↻' : distance >= 70 ? '↑' : '↓'}</span>
-    </div>
+    <>
+      {(distance > 0 || spinning) && (
+        <div class={spinning ? 'pull spin' : 'pull'} style={{ transform: `translateY(${spinning ? 36 : distance * 0.6}px)`, opacity: spinning ? 1 : Math.min(1, distance / 70) }}
+          role="status" aria-label={spinning ? 'Refreshing' : 'Pull to refresh'}>
+          <span aria-hidden="true">{spinning ? '↻' : distance >= 70 ? '↑' : '↓'}</span>
+        </div>
+      )}
+      <div class="pullnote" role="status" aria-live="polite">
+        {status && <span class={status === FAILED ? 'bad' : undefined}>{status}</span>}
+      </div>
+    </>
   );
 }
 
@@ -1366,19 +1372,22 @@ export function App() {
   const routeRef = useRef(route);
   const inAppNavs = useRef(0);  // hash changes since the app opened: more than zero means there is an app screen to go back to
 
-  const refreshScores = () => {
-    void loadScores().then((c) => { if (c) setScores(c); });  // a failed refresh keeps the last good ones
+  /** Settles when the scores (and the schedule, if asked for) are in. */
+  const refreshScores = (): Promise<unknown> => {
+    const asks: Promise<unknown>[] = [loadScores().then((c) => { if (c) setScores(c); })];  // a failed refresh keeps the last good ones
     if (Date.now() - scheduleAt.current > SCHEDULE_RECHECK_MS) {  // the file changes every few hours: no need to ask on every refresh
       scheduleAt.current = Date.now();
-      void loadSchedule().then((s) => { if (s) setSchedule(s); else scheduleAt.current = 0; });
+      asks.push(loadSchedule().then((s) => { if (s) setSchedule(s); else scheduleAt.current = 0; }));
     }
+    return Promise.all(asks);
   };
   const latest = useRef(0);
   const staleRetries = useRef(0);
   const staleTimer = useRef<number | undefined>(undefined);
   const shownGenerated = useRef<string | undefined>(undefined);  // the feed on screen, for the error path
-  /** Only the feed: the retry must not repeat the weather and scores requests on a weak signal. */
-  const refreshFeed = () => {
+  const latestFeed = useRef<Promise<string | undefined> | undefined>(undefined);  // the newest feed request, for a pull whose own request was overtaken
+  /** Only the feed: the retry must not repeat the weather and scores requests on a weak signal. Settles with the `generated` it got, or undefined if it failed. */
+  const refreshFeed = (): Promise<string | undefined> => {
     clearTimeout(staleTimer.current);
     const mine = ++latest.current;  // a slower, older response must not overwrite a newer one
     const retryIfStale = () => {
@@ -1387,50 +1396,59 @@ export function App() {
       // hidden at the time: nothing is lost, coming back to the app runs refresh() again
       staleTimer.current = window.setTimeout(() => { if (document.visibilityState === 'visible') refreshFeed(); }, STALE_RETRY_MS);
     };
-    loadFeed().then(
+    const ask: Promise<string | undefined> = loadFeed().then(
       (feed) => {
-        if (mine !== latest.current) return;
+        if (mine !== latest.current) return feed.generated;
         if (feed.generated !== shownGenerated.current) staleRetries.current = 0;  // new data: a new budget
         shownGenerated.current = feed.generated;
         setLoad({ state: 'ready', feed });
         warmPictures(feed);  // so the top stories still have their pictures with no signal
         retryIfStale();  // a weak signal on opening makes the service worker hand back the kept copy after 4 s: ask again
+        return feed.generated;
       },
       () => {
-        if (mine !== latest.current) return;
+        if (mine !== latest.current) return latestFeed.current !== ask ? latestFeed.current : undefined;  // overtaken: the newer ask decides
         setLoad((prev) => (prev.state === 'ready' ? prev : { state: 'error' }));
         retryIfStale();  // a fresh feed on screen needs nothing; none or a stale one asks again
+        return undefined;
       },
     );
+    latestFeed.current = ask;
+    return ask;
   };
-  const refresh = () => {
-    void loadWeather().then((w) => { if (w) setWeather(w); });  // independent of the feed; a failed refresh keeps the last good one
-    if (routeRef.current.kind === 'sports') refreshScores();  // only the Sports tab shows them
-    refreshFeed();
+  /** Settles with the feed's `generated` (undefined: it failed) once the feed, weather and any scores are in. */
+  const refresh = (): Promise<string | undefined> => {
+    const weatherDone = loadWeather().then((w) => { if (w) setWeather(w); });  // independent of the feed; a failed refresh keeps the last good one
+    const scoresDone = routeRef.current.kind === 'sports' ? refreshScores() : undefined;  // only the Sports tab shows them
+    const feedDone = refreshFeed();
+    return Promise.all([feedDone, weatherDone, scoresDone]).then(([generated]) => generated);
   };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const timers = useRef<number[]>([]);
   const afterSave = (key: string) => {  // the refresh runs in the background: look again a few times
     timers.current.forEach(clearTimeout);
-    timers.current = [0, 5000, 15000, 40000].map((ms) => window.setTimeout(() => refreshMarkets(key), ms));
+    timers.current = [0, 5000, 15000, 40000].map((ms) => window.setTimeout(() => { void refreshMarkets(key); }, ms));
   };
   const latestMarkets = useRef(0);
-  const refreshMarkets = (keyNow?: string) => {
+  /** Settles with the quotes' `generated` (undefined: none, or the load failed) once the quotes and earnings are in. */
+  const refreshMarkets = (keyNow?: string): Promise<string | undefined> => {
     const mine = ++latestMarkets.current;  // a slower, older response must not overwrite a newer one
     const key = keyNow ?? settingsRef.current.watchKey;
-    if (!key) { setMarkets(undefined); setEarnings(undefined); setMarketsLoaded(true); return; }
-    void loadEarnings(key).then((e) => {
+    if (!key) { setMarkets(undefined); setEarnings(undefined); setMarketsLoaded(true); return Promise.resolve(undefined); }
+    const earningsDone = loadEarnings(key).then((e) => {
       if (mine !== latestMarkets.current) return;
       if (e) setEarnings(e);  // a failed refresh keeps the last good dates
       else if (keyNow !== undefined) setEarnings(undefined);  // ...but never another key's dates
     });
-    void loadWatchlist(key).then((m) => {
-      if (mine !== latestMarkets.current) return;
+    const quotesDone = loadWatchlist(key).then((m) => {
+      if (mine !== latestMarkets.current) return m?.generated;
       if (m) setMarkets(m);  // a failed refresh keeps the last good quotes
       else if (keyNow !== undefined) setMarkets(undefined);  // ...but never another key's quotes
       setMarketsLoaded(true);
+      return m?.generated;
     });
+    return Promise.all([quotesDone, earningsDone]).then(([generated]) => generated);
   };
   const homeMarketsAt = useRef(0);
   const refreshMarketsFor = (kind: string) => {  // the home strip is not worth a request on every return to For you
@@ -1438,7 +1456,7 @@ export function App() {
       if (Date.now() - homeMarketsAt.current < HOME_MARKETS_MS) return;
       homeMarketsAt.current = Date.now();
     }
-    refreshMarkets();
+    void refreshMarkets();
   };
   const day = dayKey(now);
   useEffect(() => {  // once a day: the file changes once a day, so a new local day asks again
@@ -1463,7 +1481,7 @@ export function App() {
       const prev = routeRef.current;
       if ((prev.kind === 'home' || prev.kind === 'local' || prev.kind === 'discovery' || prev.kind === 'sports' || prev.kind === 'films') && screenKeyOf(next) !== screenKeyOf(prev)) scrolls.current[screenKeyOf(prev)] = window.scrollY;  // come back to the same place
       if (needsMarkets(next.kind)) refreshMarketsFor(next.kind);
-      if (next.kind === 'sports' && routeRef.current.kind !== 'sports') refreshScores();  // fresh scores on arrival, whatever their age
+      if (next.kind === 'sports' && routeRef.current.kind !== 'sports') void refreshScores();  // fresh scores on arrival, whatever their age
       routeRef.current = next;
       inAppNavs.current += 1;
       setRoute(next);
@@ -1473,7 +1491,7 @@ export function App() {
       if (document.visibilityState === 'visible' && (routeRef.current.kind === 'markets' || routeRef.current.kind === 'home')) refreshMarketsFor(routeRef.current.kind);
     }, 5 * 60 * 1000);
     const live = setInterval(() => {  // the scores file is rewritten every few minutes
-      if (document.visibilityState === 'visible' && routeRef.current.kind === 'sports') refreshScores();
+      if (document.visibilityState === 'visible' && routeRef.current.kind === 'sports') void refreshScores();
     }, 2 * 60 * 1000);
     const tick = setInterval(() => setNow(new Date()), TICK_MS);  // "x min ago" and the stale banner keep moving
     return () => {
@@ -1560,13 +1578,19 @@ export function App() {
   useEffect(() => {
     window.scrollTo(0, scrolls.current[screenKey] ?? 0);
   }, [screenKey]);
+  const marketsRef = useRef(markets);
+  marketsRef.current = markets;
   const pull = usePullToRefresh(route.kind === 'home' || route.kind === 'local' || route.kind === 'discovery' || route.kind === 'sports' || route.kind === 'films' || route.kind === 'markets', () => {
     setNow(new Date());
-    if (routeRef.current.kind === 'markets') refreshMarkets();
-    else {
-      refresh();
-      if (routeRef.current.kind === 'home') { homeMarketsAt.current = Date.now(); refreshMarkets(); }  // the strip on For you: a pull always asks
+    if (routeRef.current.kind === 'markets') {
+      const hasKey = settingsRef.current.watchKey !== '';
+      const before = marketsRef.current?.generated;
+      return refreshMarkets().then((after) => (hasKey ? pullMessage(before, after, true) : undefined));  // no key: nothing to report
     }
+    const before = shownGenerated.current;
+    const asks: Promise<string | undefined>[] = [refresh()];
+    if (routeRef.current.kind === 'home') { homeMarketsAt.current = Date.now(); asks.push(refreshMarkets()); }  // the strip on For you: a pull always asks
+    return Promise.all(asks).then(([after]) => pullMessage(before, after));
   });
   const chrome = useChrome(route.kind === 'story', screenKey);
   const date = now.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
