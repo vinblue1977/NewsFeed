@@ -236,16 +236,6 @@ def test_fetch_page_head_checks_the_url_and_returns_only_the_head(monkeypatch) -
         images.fetch_page_head("https://paper.example/x", 1, 10)
 
 
-def test_a_busy_group_cannot_use_up_the_pictures_of_a_run() -> None:
-    from ingest.images import _fair_share
-
-    busy = [{"id": f"h{n}", "subtopic": "hollywood"} for n in range(10)]
-    quiet = [{"id": "s1", "subtopic": "south"}, {"id": "s2", "subtopic": "south"}, {"id": "t1", "topic": "us"}]
-    chosen = [i["id"] for i in _fair_share(busy + quiet, 6)]
-    assert chosen[:3] == ["h0", "s1", "t1"] and {"s1", "s2", "t1"} <= set(chosen) and len(chosen) == 6
-    assert _fair_share([], 5) == []
-
-
 @pytest.mark.parametrize(
     ("url", "copy"),
     [
@@ -344,14 +334,18 @@ def test_failures_are_counted_and_a_story_that_failed_twice_is_left_alone(monkey
     assert all("_nopic" not in r and "_image" not in r for r in rows)
 
 
-def test_leads_of_several_source_stories_are_fetched_first(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_only_stories_on_screen_are_fetched_in_their_order(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[str] = []
     monkeypatch.setattr(images, "fetch_image", lambda url: (seen.append(url), (JPEG, "jpg"))[1])
     monkeypatch.setattr(images, "MAX_PER_RUN", 2)
     monkeypatch.setattr(images, "WORKERS", 1)
     rows = [item(f"{n:016x}", f"https://i.example/{n}") for n in range(5)]
-    assert attach_images(S3(), "bucket", "data", rows, {}, first=[f"{4:016x}"]) == 2
-    assert seen == ["https://i.example/4", "https://i.example/0"]
+    known = {f"{1:016x}": f"{1:016x}.jpg"}
+    visible = [f"{4:016x}", f"{1:016x}", "gone", f"{4:016x}", f"{2:016x}", f"{0:016x}"]
+    assert attach_images(S3(), "bucket", "data", rows, known, visible=visible) == 2
+    assert seen == ["https://i.example/4", "https://i.example/2"]  # 1 is stored already, 0 is past the cap, 3 is not on screen
+    assert [bool(r.get("img")) for r in rows] == [False, True, True, False, True]
+    assert all("_image" not in r for r in rows)
 
 
 def test_a_lead_without_a_picture_shows_the_newest_one_of_its_story() -> None:

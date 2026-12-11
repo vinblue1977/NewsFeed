@@ -59,3 +59,14 @@ def test_add_pictures_is_fail_soft() -> None:
     items = [{"source_id": "espn-nfl", "url": STORY}]
     assert add_pictures(items, boom) == 0
     assert add_pictures([{"source_id": "bbc-tennis", "url": STORY}], boom) == 0  # nothing wanted: no request at all
+
+
+def test_add_pictures_skips_stories_not_on_screen() -> None:
+    items = [{"id": "a", "source_id": "espn-nfl", "url": STORY}, {"id": "b", "source_id": "espn-nfl", "url": STORY}]
+    assert add_pictures(items, lambda _url: doc(article(STORY, [photo(608)])), only={"b"}) == 1
+    assert "_image" not in items[0] and items[1]["_image"].endswith("r1_608.jpg")
+
+    def boom(_url: str) -> bytes:
+        raise AssertionError("nothing on screen: no request")
+
+    assert add_pictures(items[:1], boom, only=set()) == 0
