@@ -8,6 +8,7 @@ import ipaddress
 import logging
 import re
 import socket
+import struct
 import time
 import urllib.request
 from collections.abc import Iterable
@@ -23,6 +24,7 @@ TIMEOUT_SECONDS = 6
 DEADLINE_SECONDS = 8  # per image, the socket timeout alone resets on every byte
 MAX_BYTES = 300_000  # bigger pictures are skipped: they cost phone data, and a phone screen needs far less
 MIN_BYTES = 1_000  # smaller is a tracking pixel or an icon, not a story picture
+ICON_MAX_SIDE = 256  # a square picture this small, named by a story page, is an icon (see is_icon)
 MAX_PER_RUN = 12  # new pictures fetched (and S3 PUTs) in one run, at most; only for stories on screen (onscreen.py)
 MAX_TRIES = 2  # a story whose picture failed this often is not tried again (it would hold up newer stories every run)
 RUN_BUDGET_SECONDS = 12  # all downloads of one run together
@@ -108,6 +110,47 @@ def sniff(body: bytes) -> str | None:
     return None
 
 
+def dimensions(body: bytes) -> tuple[int, int] | None:
+    """(width, height) read from a JPEG, PNG or WebP header, or None when it cannot be read."""
+    try:
+        if body.startswith(b"\x89PNG\r\n\x1a\n"):
+            return struct.unpack(">II", body[16:24])
+        if body[:4] == b"RIFF" and body[8:12] == b"WEBP":
+            kind = body[12:16]
+            if kind == b"VP8 " and body[23:26] == b"\x9d\x01\x2a":  # a keyframe: the only one that carries the size
+                return struct.unpack("<H", body[26:28])[0] & 0x3FFF, struct.unpack("<H", body[28:30])[0] & 0x3FFF
+            if kind == b"VP8L":
+                bits = struct.unpack("<I", body[21:25])[0]
+                return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+            if kind == b"VP8X":
+                return 1 + int.from_bytes(body[24:27], "little"), 1 + int.from_bytes(body[27:30], "little")
+        if body.startswith(b"\xff\xd8\xff"):
+            at = 2
+            while at + 9 < len(body):
+                if body[at] != 0xFF:
+                    at += 1
+                    continue
+                marker = body[at + 1]
+                if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):  # a frame header (SOF0..SOF15)
+                    return struct.unpack(">H", body[at + 7 : at + 9])[0], struct.unpack(">H", body[at + 5 : at + 7])[0]
+                if marker == 0xFF:  # fill byte before a marker
+                    at += 1
+                elif marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+                    at += 2
+                else:
+                    at += 2 + struct.unpack(">H", body[at + 2 : at + 4])[0]
+    except struct.error:
+        return None
+    return None
+
+
+def is_icon(body: bytes) -> bool:
+    """A small, near-square picture: a site's category or app icon (Phoronix names a 256 px square logo for each topic), not a
+    story photo. Photos are wide, and even the smallest feed thumbnails (BBC's 240 x 135) are not square."""
+    size = dimensions(body)
+    return size is not None and max(size) <= ICON_MAX_SIDE and 0.9 <= size[0] / max(size[1], 1) <= 1.1
+
+
 # Picture CDNs that serve a smaller copy when the URL asks for one: (host, path pattern, replacement). Many feeds name a
 # 1600-2000 px original, well over the size cap; the copy is plenty for a phone. Each was checked against the live CDN.
 _DIMENSIONS = re.compile(r"/\d{3,4}x\d{3,4}/(?:logo/)?(?=[^/]+$)")
@@ -145,16 +188,22 @@ def smaller(url: str) -> str | None:
     return None
 
 
-def fetch_image(url: str) -> tuple[bytes, str]:
-    """The image bytes and extension: a smaller copy where the CDN offers one, else the original.
-    Raises ImageError for anything unusual; nothing else escapes."""
+def fetch_image(url: str, *, from_page: bool = False) -> tuple[bytes, str]:
+    """The image bytes and extension: a smaller copy where the CDN offers one, else the original. `from_page`: the URL is a
+    story page's og:image, where a site's small square icon stands in for a picture; one is refused. Raises ImageError for
+    anything unusual; nothing else escapes."""
     variant = smaller(url)
+    body, ext = b"", ""
     if variant and variant != url:
         try:
-            return _fetch_one(variant)
+            body, ext = _fetch_one(variant)
         except ImageError:
             pass  # no such copy: the original may still be small enough
-    return _fetch_one(url)
+    if not body:
+        body, ext = _fetch_one(url)
+    if from_page and is_icon(body):
+        raise ImageError("image is an icon, not a story picture")
+    return body, ext
 
 
 def _fetch_one(url: str) -> tuple[bytes, str]:
@@ -254,7 +303,7 @@ def attach_images(
     candidates = [i for i in order if i["id"] not in known and i.get("_image") and failed_before.get(i["id"], 0) < MAX_TRIES]
     wanted = candidates[:MAX_PER_RUN] if fetch_new else []
     pool = ThreadPoolExecutor(max_workers=WORKERS)
-    futures = {i["id"]: pool.submit(fetch_image, i["_image"]) for i in wanted}
+    futures = {i["id"]: pool.submit(fetch_image, i["_image"], from_page=bool(i.get("_page"))) for i in wanted}
     wait(list(futures.values()), timeout=RUN_BUDGET_SECONDS)
     pool.shutdown(wait=False, cancel_futures=True)  # stragglers are abandoned, not waited for
     stored = 0
@@ -280,6 +329,7 @@ def attach_images(
             logger.info("no picture for %s: %s", item_id, type(exc).__name__)
     for item in items:
         item.pop("_image", None)
+        item.pop("_page", None)
         looked = item.pop("_nopic", False)  # its page was read this run and named no usable picture
         item.pop("imgAt", None)
         picture = new.get(item["id"]) or known.get(item["id"])

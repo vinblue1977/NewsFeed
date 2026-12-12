@@ -1663,3 +1663,114 @@ def test_carry_over_respects_the_per_source_cap() -> None:
     previous = [_story(100), _story(101)]
     assert carry_over(items, {"abc-us": {"ok": True}}, previous, now=NOW) == 1
     assert len(items) == pipeline.MAX_PER_SOURCE
+
+
+def test_sports_and_tv_recaps_in_news_and_tech_feeds_are_dropped_unless_there_is_an_angle() -> None:
+    entries = (
+        ("U.S. draw sets up Sweden showdown at 2027 Women's World Cup", "https://a.example/n/1", "", POLITICS_WHEN),
+        ("Netflix wins US broadcast rights for the men's World Cup", "https://a.example/n/2", "", POLITICS_WHEN),  # rights deal
+        ("MLB and MLBPA hold first meeting since lockout", "https://a.example/n/3", "", POLITICS_WHEN),  # labour dispute
+        ("Former NBA star expected to change his plea to guilty", "https://a.example/n/4", "", POLITICS_WHEN),  # court case
+        ("Former UFC fighters charged in fight-rigging scheme", "https://a.example/n/5", "", POLITICS_WHEN),  # crime
+        ("Fed raises rates as stocks fall", "https://a.example/n/6", "", POLITICS_WHEN),
+        (
+            "Don McLean, singer of American Pie, dies at 81",
+            "https://a.example/n/7",
+            "",
+            POLITICS_WHEN,
+        ),  # an obituary: general news
+    )
+    for topic in ("us", "business", "tech"):
+        url = f"https://a.example/{topic}"
+        feed = Source(topic, "Site", url, topic)
+        items, status = collect([feed], now=NOW, fetcher={url: rss(*entries)}.__getitem__)
+        titles = [i["title"] for i in items]
+        assert "U.S. draw sets up Sweden showdown at 2027 Women's World Cup" not in titles, topic
+        assert len(titles) == len(entries) - 1, topic
+        assert status[topic]["filtered"] == 1
+
+
+def test_a_sports_feed_keeps_its_world_cup_stories() -> None:
+    docs = {
+        "https://a.example/s": rss(
+            ("U.S. draw sets up Sweden showdown at the World Cup", "https://a.example/s/1", "", POLITICS_WHEN)
+        )
+    }
+    items, _ = collect([Source("s", "Site", "https://a.example/s", "sports")], now=NOW, fetcher=docs.__getitem__)
+    assert len(items) == 1
+
+
+def test_a_tv_recap_in_a_tech_feed_is_dropped_but_not_in_other_feeds() -> None:
+    entries = (
+        ("‘Percy Jackson’ season 3 ending explained", "https://a.example/t/1", "", POLITICS_WHEN),
+        ("A new Linux kernel lands", "https://a.example/t/2", "", POLITICS_WHEN),
+    )
+    docs = {"https://a.example/t": rss(*entries)}
+    items, _ = collect([Source("t", "Site", "https://a.example/t", "tech")], now=NOW, fetcher=docs.__getitem__)
+    assert [i["title"] for i in items] == ["A new Linux kernel lands"]
+    items, _ = collect([Source("e", "Site", "https://a.example/t", "entertainment")], now=NOW, fetcher=docs.__getitem__)
+    assert len(items) == 2
+
+
+def test_ars_culture_is_dropped_and_ars_health_is_a_us_story() -> None:
+    docs = {
+        "https://arstechnica.com/f": rss(
+            ("Dunk and Egg are back in the Season 2 teaser", "https://arstechnica.com/culture/2026/12/dunk", "", POLITICS_WHEN),
+            ("Healthcare CEOs take home $4.3B", "https://arstechnica.com/health/2026/12/ceos", "", POLITICS_WHEN),
+            ("Critical Windows flaw is exploited", "https://arstechnica.com/security/2026/12/win", "", POLITICS_WHEN),
+        )
+    }
+    feed = Source("ars", "Ars Technica", "https://arstechnica.com/f", "tech")
+    items, _ = collect([feed], now=NOW, fetcher=docs.__getitem__)
+    assert [(i["topic"], i["title"]) for i in items] == [
+        ("us", "Healthcare CEOs take home $4.3B"),
+        ("tech", "Critical Windows flaw is exploited"),
+    ]
+
+
+def test_the_espn_tennis_feed_skips_pickleball() -> None:
+    from ingest.sources import SOURCES
+
+    feed = next(s for s in SOURCES if s.id == "espn-tennis")
+    docs = {
+        feed.url: rss(
+            ("Frances Tiafoe to face Tommy Paul in California pickleball tournament", "https://a.example/t/1", "", POLITICS_WHEN),
+            ("Keys opts to sit out the Australian Open", "https://a.example/t/2", "", POLITICS_WHEN),
+        )
+    }
+    items, _ = collect([feed], now=NOW, fetcher=docs.__getitem__)
+    assert [i["title"] for i in items] == ["Keys opts to sit out the Australian Open"]
+
+
+def test_a_games_season_patch_and_a_gaming_story_stay_in_tech() -> None:
+    docs = {
+        "https://a.example/t": rss(
+            ("Fortnite Chapter 6 season 2 patch notes", "https://a.example/t/1", "", POLITICS_WHEN),
+            ("Call of Duty season 1 update adds a new game mode", "https://a.example/t/2", "", POLITICS_WHEN),
+            ("‘Percy Jackson’ season 3 ending explained", "https://a.example/t/3", "", POLITICS_WHEN),
+        )
+    }
+    items, _ = collect([Source("t", "Site", "https://a.example/t", "tech")], now=NOW, fetcher=docs.__getitem__)
+    assert [i["title"] for i in items] == [
+        "Fortnite Chapter 6 season 2 patch notes",
+        "Call of Duty season 1 update adds a new game mode",
+    ]
+
+
+def test_an_ars_health_story_is_moved_to_us_before_the_tv_recap_check() -> None:
+    title = "Healthcare CEOs paid $4.3B as season 3 of premium hikes begins"
+    docs = {"https://arstechnica.com/f": rss((title, "https://arstechnica.com/health/2026/12/x", "", POLITICS_WHEN))}
+    items, _ = collect([Source("ars", "Ars Technica", "https://arstechnica.com/f", "tech")], now=NOW, fetcher=docs.__getitem__)
+    assert [(i["topic"], i["title"]) for i in items] == [("us", title)]  # a tech story with "season 3" would have been dropped
+
+
+def test_nfl_and_box_office_stories_are_not_dropped_as_leaks() -> None:
+    docs = {
+        "https://a.example/u": rss(
+            ("Vikings quarterback injured in Sunday's loss", "https://a.example/u/1", "", POLITICS_WHEN),
+            ("NFL playoffs picture: who is in", "https://a.example/u/2", "", POLITICS_WHEN),
+            ("Weekend box office: a new Marvel film opens at No. 1", "https://a.example/u/3", "", POLITICS_WHEN),
+        )
+    }
+    items, status = collect([Source("u", "Site", "https://a.example/u", "us")], now=NOW, fetcher=docs.__getitem__)
+    assert len(items) == 3 and "filtered" not in status["u"]

@@ -396,7 +396,7 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
         except Exception:  # noqa: BLE001  (a feed without pictures beats no feed)
             logger.exception("pictures failed; writing the feed without them")
             for item in feed["items"]:
-                for key in ("_image", "_nopic", "img", "imgAt", "nopic"):
+                for key in ("_image", "_page", "_nopic", "img", "imgAt", "nopic"):
                     item.pop(key, None)
         s3.put_object(
             Bucket=os.environ["DATA_BUCKET"],

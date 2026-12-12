@@ -30,7 +30,8 @@ HEAD_BYTES = 200_000  # the meta tags are in the head; the rest of the page is n
 RECENT = timedelta(hours=6)  # a page with no usable picture is looked at again each run, so only stories this new are tried
 HEAD_END = re.compile(r"</head\s*>", re.IGNORECASE)
 GENERIC = re.compile(
-    r"(?<![a-z])(?:logo|default|placeholder|fallback)(?![a-z])", re.IGNORECASE
+    r"(?<![a-z])(?:logo|default|placeholder|fallback)(?![a-z])|favicon|touch-icon|^(?:icon|avatar|sprite)s?\.[a-z]+$",
+    re.IGNORECASE,
 )  # a site's stand-in picture, not the story's
 MAX_TRIES = 2  # a page read this often without a usable picture is not read again
 
@@ -148,6 +149,7 @@ def add_page_pictures(
         url = found.get(item["id"])
         if url and not (item["id"] in local_ids and shared[url] > 1):  # one picture on several stories is a site logo
             item["_image"] = url
+            item["_page"] = True  # read from a story page: a site icon among them is refused (images.is_icon)
             added += 1
         elif item["id"] in looked:
             item["_nopic"] = True

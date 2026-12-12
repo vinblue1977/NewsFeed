@@ -11,7 +11,19 @@ from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit, urlunspli
 
 from ingest.feeds import FeedError, fetch, parse_feed
 from ingest.filters import block_reason
-from ingest.sources import NOT_POLITICS_RE, NOT_WORLD_PATH, NOT_WORLD_TITLE, POLITICS_RE, WORLD_ANGLE_RE, Source
+from ingest.sources import (
+    ARS_ENTERTAINMENT_PATH,
+    ARS_HEALTH_PATH,
+    NOT_POLITICS_RE,
+    NOT_TECH_TITLE,
+    NOT_WORLD_PATH,
+    NOT_WORLD_TITLE,
+    POLITICS_RE,
+    SPORT_ANGLE_RE,
+    SPORT_LEAK_RE,
+    WORLD_ANGLE_RE,
+    Source,
+)
 
 MAX_AGE = timedelta(hours=72)
 MAX_AGE_LOCAL = timedelta(days=7)  # a suburb has few stories a day, so Local keeps a week (its Earlier section shows them)
@@ -82,6 +94,10 @@ TECH_WORDS = re.compile(
     r"|breach\w*|websites?|streaming|satellites?|electric|EVs?|batter(?:y|ies)|games?|gaming|space)\b",
     re.IGNORECASE,
 )
+GAME_WORDS = re.compile(
+    r"\b(?:patch(?: notes)?|updates?|Fortnite|Call of Duty|Xbox|PlayStation|Steam|Nintendo|Minecraft|Roblox|Warzone|DLC)\b",
+    re.IGNORECASE,
+)
 BUSINESS_WORDS = re.compile(
     r"\b(?:oil|crude|stocks?|shares|stock market|interest rates?|inflation|central bank|Bank of England|tariffs?|GDP|economy"
     r"|recession|FTSE|Dow|S&P|bond yields?|mortgages?|earnings|profits?)\b",
@@ -114,6 +130,8 @@ def corrected_topic(item: dict[str, Any]) -> str | None:
     technology-feed story with no technology words; World for a US-feed story about a foreign country's government or election
     that does not name the US."""
     title = item["title"]
+    if item["topic"] == "tech" and item.get("source_id") == "ars" and re.search(ARS_HEALTH_PATH, urlsplit(item["url"]).path):
+        return "us"  # Ars Technica's health section (medical bills, the CDC) is US health news
     if item["topic"] == "tech" and item.get("source_id") in GENERAL_TECH_FEEDS and not TECH_WORDS.search(title):
         if BUSINESS_WORDS.search(title):
             return "business"
@@ -137,6 +155,26 @@ def _not_world(item: dict[str, Any], path_re: re.Pattern[str], title_re: re.Patt
     if path_re.search(urlsplit(item["url"]).path):
         return not angle_re.search(title)
     return bool(title_re.search(title))
+
+
+def _leaked(
+    item: dict[str, Any], sport: re.Pattern[str], angle: re.Pattern[str], not_tech: re.Pattern[str], ars_ent: re.Pattern[str]
+) -> bool:
+    """A sports or entertainment story a general US, business or technology feed carries: it has no section of its own, so it is
+    dropped. A story with a business, legal, political, crime or streaming-rights angle stays, and so does anything a politics
+    feed tagged (the politics check below turns that into a plain US story)."""
+    title = item["title"]
+    if item["topic"] == "tech":
+        if (not_tech.search(title) and not TECH_WORDS.search(title) and not GAME_WORDS.search(title)) or (
+            item.get("source_id") == "ars" and ars_ent.search(urlsplit(item["url"]).path)
+        ):
+            return True  # (a game's "season 2 patch" has tech words and stays)
+    return (
+        item["topic"] in ("us", "business", "tech")
+        and not item.get("subtopic")
+        and bool(sport.search(title))
+        and not angle.search(title)
+    )
 
 
 def _is_google_news(url: str) -> bool:
@@ -219,6 +257,10 @@ def collect(
     not_world_path = re.compile(NOT_WORLD_PATH, re.IGNORECASE)
     not_world_title = re.compile(NOT_WORLD_TITLE, re.IGNORECASE)
     world_angle = re.compile(WORLD_ANGLE_RE)
+    sport_leak = re.compile(SPORT_LEAK_RE, re.IGNORECASE)
+    sport_angle = re.compile(SPORT_ANGLE_RE, re.IGNORECASE)
+    not_tech = re.compile(NOT_TECH_TITLE, re.IGNORECASE)
+    ars_entertainment = re.compile(ARS_ENTERTAINMENT_PATH)
     items: dict[str, dict[str, Any]] = {}
     by_headline: dict[tuple[str, str], dict[str, Any]] = {}
     by_id: dict[str, dict[str, Any]] = {}
@@ -266,6 +308,9 @@ def collect(
                 item["topic"] = topic
                 item.pop("subtopic", None)  # the source's sub-topic belongs to the section the story left
                 moved.add(item["id"])
+            if _leaked(item, sport_leak, sport_angle, not_tech, ars_entertainment):
+                filtered += 1  # sport or a TV recap in a news or technology feed: no section of its own
+                continue
             if item["topic"] == "us" and not item.get("subtopic") and politics.search(item["title"]):
                 item["subtopic"] = "politics"  # a politics story from a general US feed still lands in the politics sections
             title = item["title"]

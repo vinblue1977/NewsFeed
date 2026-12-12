@@ -1,6 +1,8 @@
 import time
 from datetime import UTC, datetime
 
+import pytest
+
 from ingest import page_pictures
 from ingest.feeds import parse_feed
 from ingest.page_pictures import add_page_pictures, og_image
@@ -108,7 +110,7 @@ def test_add_page_pictures_looks_only_at_new_stories_without_a_picture() -> None
     assert add_page_pictures(rows, {"b": "b.jpg"}, get, NOW) == 1
     # b is already stored, c already has one; d (another publisher) is read too, and names only the placeholder
     assert sorted(seen) == ["https://www.espn.com/nfl/story/_/id/1/x", "https://www.nfl.com/news/a"]
-    assert rows[0]["_image"] == IMG and "_nopic" not in rows[0]
+    assert rows[0]["_image"] == IMG and rows[0]["_page"] is True and "_nopic" not in rows[0]
     assert "_image" not in rows[1]
     assert rows[2]["_image"] == "https://x.test/own.jpg"
     assert "_image" not in rows[3] and rows[3]["_nopic"] is True  # read without a usable picture: counted as a miss
@@ -250,3 +252,29 @@ def test_a_story_not_on_screen_is_not_read() -> None:
     rows = items()
     assert add_page_pictures(rows, None, get, NOW, only={"a"}) == 1
     assert seen == ["https://www.nfl.com/news/a"] and "_nopic" not in rows[3]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "apple-touch-icon.png",
+        "site-favicon.png",
+        "favicon.ico",
+        "icon.png",
+        "avatar.jpg",
+        "sprite.png",
+        "logo.png",
+        "default.jpg",
+    ],
+)
+def test_a_sites_stand_in_picture_is_not_the_story_picture(name: str) -> None:
+    assert og_image(page(f"https://news.example/assets/{name}"), any_host=True) is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["iconic-skyline.jpg", "avatar-fire-and-ash-review.jpg", "garfield-animated-icon.jpg", "sprite-recall.jpg", "story-123.jpg"],
+)
+def test_a_picture_whose_name_only_contains_those_words_is_kept(name: str) -> None:
+    url = f"https://news.example/assets/{name}"
+    assert og_image(page(url), any_host=True) == url
