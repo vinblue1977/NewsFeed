@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit, urlunsplit
 
 from ingest.feeds import FeedError, fetch, parse_feed
-from ingest.filters import block_reason
+from ingest.filters import block_reason, host_matches
 from ingest.sources import (
     ARS_ENTERTAINMENT_PATH,
     ARS_HEALTH_PATH,
@@ -51,12 +51,61 @@ def _scoped_search(url: str) -> bool:
     return parts.hostname == "news.google.com" and not PUBLISHER_LIMIT.search(unquote_plus(parts.query).lower())
 
 
+# Publishers whose coverage is the area itself, taken from what the local searches return. A place-scoped Google News search
+# matches the places anywhere in an article, so one of these keeps its story even when the headline names no place; any other
+# publisher's story must name one (an out-of-area paper's "Thursday's Scores" or a national wire story does not).
+LOCAL_PUBLISHERS = frozenset(
+    {
+        "dailyherald.com",
+        "patch.com",
+        "shawlocal.com",
+        "wbez.org",
+        "suntimes.com",
+        "journal-topics.com",
+        "lakemchenryscanner.com",
+        "wgntv.com",
+        "abc7chicago.com",
+        "fox32chicago.com",
+        "nbcchicago.com",
+    }
+)
+# Never a local news story, whatever the headline says: pages a Local search returned. Applied to searches only: an official feed
+# (a village's or a school district's own) may well link its posts to Facebook, and its items are all kept.
+LOCAL_SEARCH_NOISE_DOMAINS = frozenset(
+    {
+        "flowrestling.org",  # wrestling event pages from any state ("How to Watch ... @ ...")
+        "tributearchive.com",  # obituary listings
+        "facebook.com",  # a page's post, not a publisher
+        "storymaps.arcgis.com",  # a map or project tracker page
+    }
+)
+# Local pages that are not a story: a how-to-watch stream page, a daily cartoon, an obituary listing page.
+LOCAL_NOISE_TITLE = re.compile(r"^how to watch\b|^editorial cartoon\b|\bobituary\s*\|", re.IGNORECASE)
+
+
+def _from_local_publisher(item: dict[str, Any]) -> bool:
+    """Whether the item's publisher (the feed's claim, else the link's host) is one of LOCAL_PUBLISHERS. A Google News link is an
+    opaque redirect, so the claim (Google's own <source> element) is the only thing to go on there."""
+    host = item.get("domain") or urlsplit(item["url"]).hostname or ""
+    return host_matches(host, LOCAL_PUBLISHERS)
+
+
+def _search_noise(item: dict[str, Any]) -> bool:
+    """A page that is never a local story: from LOCAL_SEARCH_NOISE_DOMAINS (claimed domain or the link's own host), or one of
+    LOCAL_NOISE_TITLE's titles."""
+    hosts = [h for h in (item.get("domain"), urlsplit(item["url"]).hostname) if h]
+    return any(host_matches(h, LOCAL_SEARCH_NOISE_DOMAINS) for h in hosts) or LOCAL_NOISE_TITLE.search(item["title"]) is not None
+
+
 def local_sources(urls: Iterable[str], official: Iterable[str] = (), alerts: Iterable[str] = ()) -> list[Source]:
     """Sources for the feed URLs in the location parameter. Their items are kept only if they mention a nearby place, except
     for a Google News search that is already scoped to the places. The `official` feeds (a village's or a school district's own)
     are about the place by origin, so every item is kept: list only place-specific feeds there (see the README). The `alerts`
     feeds are the same, and their items are also marked so the push step can send each one (once)."""
-    own = [Source(f"local-{i}", _host(u), u, "local", trusted=_scoped_search(u)) for i, u in enumerate(urls)]
+    own = [
+        Source(f"local-{i}", _host(u), u, "local", trusted=_scoped_search(u), vetted=_scoped_search(u))
+        for i, u in enumerate(urls)
+    ]
     given = [
         Source(f"local-official-{i}", _host(u), u, "local", trusted=True, news_only=_is_google_news(u))
         for i, u in enumerate(official)
@@ -288,6 +337,13 @@ def collect(
                 blocked += 1
                 continue
             if source.topic == "local" and not source.trusted and not (place_re and _mentions(item, place_re)):
+                continue
+            searched = source.topic == "local" and (source.vetted or not source.trusted)  # not an official or alert feed
+            if searched and _search_noise(item):
+                filtered += 1
+                continue
+            if source.vetted and not (_from_local_publisher(item) or (place_re and _mentions(item, place_re))):
+                filtered += 1  # the search matches places anywhere in an article: an outside paper's story must name one
                 continue
             if source.news_only and not headline_like(item):
                 filtered += 1

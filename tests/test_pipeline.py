@@ -1774,3 +1774,111 @@ def test_nfl_and_box_office_stories_are_not_dropped_as_leaks() -> None:
     }
     items, status = collect([Source("u", "Site", "https://a.example/u", "us")], now=NOW, fetcher=docs.__getitem__)
     assert len(items) == 3 and "filtered" not in status["u"]
+
+
+def test_a_place_scoped_search_is_vetted_and_other_local_feeds_are_not() -> None:
+    made = local_sources(
+        [
+            "https://news.google.com/rss/search?q=%22Alpha%22+when%3A2d",
+            "https://news.google.com/rss/search?q=site%3Aa.example+Alpha",
+            "https://wgn.example/feed",
+        ],
+        official=["https://village.example/feed"],
+        alerts=["https://alerts.example/feed"],
+    )
+    assert [(s.trusted, s.vetted) for s in made] == [(True, True), (False, False), (False, False), (True, False), (True, False)]
+
+
+def _vetted_docs() -> dict[str, bytes]:
+    return {
+        "https://g.example/f": rss(
+            # a local paper with no place in the headline
+            ("School board meets Tuesday", "https://www.dailyherald.com/a", "", "Fri, 13 Nov 2026 11:00:00 GMT"),
+            # outside papers with no place in the headline
+            ("Thursday's Scores", "https://www.thehour.com/b", "", "Fri, 13 Nov 2026 10:50:00 GMT"),
+            ("Fed rate hike will hit card debt", "https://www.texarkanagazette.com/c", "", "Fri, 13 Nov 2026 10:40:00 GMT"),
+            # an outside publisher that names a place
+            ("Crash closes Alpha road", "https://www.example-news.com/d", "", "Fri, 13 Nov 2026 10:30:00 GMT"),
+            ("Mayor of Beta speaks", "https://www.example-news.com/e", "", "Fri, 13 Nov 2026 10:20:00 GMT"),
+        )
+    }
+
+
+def test_a_vetted_search_keeps_a_local_publisher_or_a_place_mention_and_drops_the_rest() -> None:
+    docs = _vetted_docs()
+    scoped = Source("g", "g", "https://g.example/f", "local", trusted=True, vetted=True)
+    items, status = collect([scoped], ["Alpha", "Beta"], now=NOW, fetcher=docs.__getitem__)
+    assert {i["title"] for i in items} == {"School board meets Tuesday", "Crash closes Alpha road", "Mayor of Beta speaks"}
+    assert status["g"]["filtered"] == 2  # the two outside papers' stories
+
+
+def test_a_vetted_search_with_no_places_still_keeps_a_local_publisher() -> None:
+    docs = _vetted_docs()
+    scoped = Source("g", "g", "https://g.example/f", "local", trusted=True, vetted=True)
+    items, _ = collect([scoped], [], now=NOW, fetcher=docs.__getitem__)
+    assert [i["title"] for i in items] == ["School board meets Tuesday"]
+
+
+def test_an_unvetted_trusted_feed_keeps_everything() -> None:
+    docs = _vetted_docs()
+    official = Source("g", "g", "https://g.example/f", "local", trusted=True)
+    items, _ = collect([official], [], now=NOW, fetcher=docs.__getitem__)
+    assert len(items) == 5
+
+
+def test_a_local_publisher_is_matched_by_its_domain_or_subdomain_not_a_lookalike() -> None:
+    def item(url: str, domain: str | None = None) -> dict[str, Any]:
+        return {"url": url, **({"domain": domain} if domain else {})}
+
+    assert pipeline._from_local_publisher(item("https://news.google.com/x", "dailyherald.com"))
+    assert pipeline._from_local_publisher(item("https://www.shawlocal.com/a/b"))
+    assert pipeline._from_local_publisher(item("https://news.google.com/x", "chicago.suntimes.com"))
+    assert not pipeline._from_local_publisher(item("https://news.google.com/x", "notdailyherald.com"))
+    assert not pipeline._from_local_publisher(item("https://www.cbsnews.com/chicago/news/a"))  # national host: needs a place
+
+
+def test_local_search_pages_that_are_not_stories_are_dropped_but_official_feeds_and_other_topics_are_not() -> None:
+    entries = (
+        ("How to Watch Team A @ Team B 2027", "https://x.example/1", "", "Fri, 13 Nov 2026 11:00:00 GMT"),
+        ("Editorial cartoon: December 13, 2026", "https://x.example/2", "", "Fri, 13 Nov 2026 10:59:00 GMT"),
+        ("Jane Doe Obituary | Some Funeral Home | Alpha, IL", "https://x.example/3", "", "Fri, 13 Nov 2026 10:58:00 GMT"),
+        ("Alpha student wins editorial cartoon prize", "https://x.example/4", "", "Fri, 13 Nov 2026 10:57:00 GMT"),
+        ("Why Alpha fans struggle with how to watch games", "https://x.example/5", "", "Fri, 13 Nov 2026 10:56:00 GMT"),
+    )
+    docs = {
+        "https://l.example/f": rss(*entries),
+        "https://o.example/f": rss(*entries),
+        "https://n.example/f": rss(("How to Watch the Super Bowl", "https://x.example/6", "", "Fri, 13 Nov 2026 10:55:00 GMT")),
+    }
+    searched = Source("l", "l", "https://l.example/f", "local", trusted=True, vetted=True)
+    official = Source("o", "o", "https://o.example/f", "local", trusted=True)
+    national = Source("n", "n", "https://n.example/f", "us")
+    kept = {"Alpha student wins editorial cartoon prize", "Why Alpha fans struggle with how to watch games"}
+    items, status = collect([searched], ["Alpha"], now=NOW, fetcher=docs.__getitem__)
+    assert {i["title"] for i in items} == kept
+    assert status["l"]["filtered"] == 3  # the stream page, the cartoon and the obituary listing
+    items, _ = collect([official, national], [], now=NOW, fetcher=docs.__getitem__)
+    assert len(items) == 6  # an official feed keeps every item, "How to watch" and obituary titles included
+
+
+def test_pages_from_never_news_domains_are_dropped_from_local_searches_only() -> None:
+    def feed(host: str) -> bytes:
+        return rss(("Anything Alpha", f"https://{host}/a", "", "Fri, 13 Nov 2026 11:00:00 GMT"))
+
+    docs = {
+        "https://s.example/f": feed("www.facebook.com"),
+        "https://t.example/f": feed("tributearchive.com"),
+        "https://u.example/f": feed("flowrestling.org"),
+        "https://v.example/f": feed("storymaps.arcgis.com"),
+        "https://w.example/f": feed("www.facebook.com"),
+        "https://x.example/f": feed("notfacebook.com"),
+    }
+    searches = [Source(k, k, f"https://{k}.example/f", "local", trusted=True, vetted=True) for k in "stuv"]
+    items, status = collect(searches, ["Alpha"], now=NOW, fetcher=docs.__getitem__)
+    assert items == [] and all(status[k]["filtered"] == 1 for k in "stuv")
+    official = Source("w", "w", "https://w.example/f", "local", trusted=True)  # an official feed may link its own Facebook page
+    items, _ = collect([official], [], now=NOW, fetcher=docs.__getitem__)
+    assert len(items) == 1
+    lookalike = Source("x", "x", "https://x.example/f", "local")
+    items, _ = collect([lookalike], ["Alpha"], now=NOW, fetcher=docs.__getitem__)
+    assert len(items) == 1
