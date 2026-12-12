@@ -194,7 +194,7 @@ class NewsStack(Stack):
             retry_attempts=0,  # the schedule is the retry; a failed run must not triple the outbound fetches
             max_event_age=Duration.seconds(60),  # a busy function retries an async event this long, then drops it
             reserved_concurrent_executions=1,  # one run at a time: two runs would race on feed.json, clusters and pictures
-            timeout=Duration.seconds(90),  # feeds (40 s budget), then pictures (12 s), then the writes
+            timeout=Duration.seconds(90),  # feeds 40 s, page pictures 7, downloads 12, picture checks 12, then writes
             environment={
                 **env,
                 "DATA_PREFIX": DATA_PREFIX,
