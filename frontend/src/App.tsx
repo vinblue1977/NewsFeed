@@ -1361,7 +1361,7 @@ function Source({ name, when, extra }: { name: string; when: string; extra?: str
   return (
     <div class="src">
       <span class="fav" style={{ background: badgeColor(name) }}>{initial(name)}</span>
-      {[name, when, extra].filter(Boolean).join(' · ')}
+      <span class="sn">{[name, when, extra].filter(Boolean).join(' · ')}</span>
     </div>
   );
 }

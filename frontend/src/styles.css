@@ -79,14 +79,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .row { display: flex; gap: 12px; }
 .row .t { flex: 1; min-width: 0; }
 .row .src { margin-top: 0; }
+.row .src .sn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }  /* one line beside a thumbnail: the name is cut, never wrapped (lead cards keep wrapping) */
 .row h3 { font-size: var(--headline-size); line-height: 1.2; margin: 0 0 4px; font-weight: 500; overflow-wrap: anywhere; }
 
 .more { padding: 14px 16px; text-align: center; }
-.btn { padding: 9px 18px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: 14px; }
+.btn { position: relative; padding: 9px 18px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: 14px; }
+.btn::after { content: ""; position: absolute; inset: -4px 0; }  /* tap target: 37-39px -> 45-47px, upwards and downwards only so buttons side by side never overlap */
 .btn.g { background: var(--chip); color: var(--text); }
 
 .note { margin: 8px 16px; background: var(--card-bg); border-radius: 12px; padding: 10px 14px; font-size: 13.5px; color: var(--muted); }
 .note.warn { background: #3a2e12; color: var(--warn-text); }
+.note a { position: relative; }
+.note a::after { content: ""; position: absolute; inset: -14px -8px; }  /* tap target: 16px -> 44px; the note is 36px tall with 8px around it, and nothing else tappable is nearer */
 .offline { padding: 6px 16px;  /* in the page's flow (the page already clears the notch), so the sticky headers below are not covered */ background: #3a2e12; color: var(--warn-text); font-size: 13px; text-align: center; }
 .empty { margin: 14px 16px; background: var(--card-bg); border-radius: 16px; padding: 26px 18px; text-align: center; display: flex; flex-direction: column; gap: 8px; align-items: center; }
 .empty b { font-size: 19px; }
@@ -253,7 +257,8 @@ img.pic, img.thumb { filter: brightness(.92); border: 1px solid rgb(255 255 255 
 .g .st.live b { color: #ff6b6b; letter-spacing: .6px; font-size: 11px; }
 
 .grp .cnt { margin-left: auto; font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
-.grp a.cnt { color: var(--accent); }
+.grp a.cnt { color: var(--accent); position: relative; }
+.grp a.cnt::after { content: ""; position: absolute; inset: -14px -10px -14px 0; }  /* tap target: 18px -> 46px; the heading row is 44px tall, so it stays inside it; nothing to the left, where the fold button is */
 .strip { display: flex; gap: 10px; overflow-x: auto; padding: 0 16px 4px; scroll-snap-type: x proximity; scrollbar-width: none; }
 .strip::-webkit-scrollbar { display: none; }
 .lc { flex: none; width: 168px; scroll-snap-align: start; background: var(--card-bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; color: inherit; }
@@ -339,9 +344,10 @@ img.pic, img.thumb { filter: brightness(.92); border: 1px solid rgb(255 255 255 
 .fold > .fine { margin-bottom: 8px; }
 
 .hact { display: flex; align-items: center; gap: 10px; }
-.fbtn { border: 1px solid var(--accent); background: none; color: var(--accent); border-radius: 999px; padding: 8px 14px; font-size: 14px; font-weight: 600; min-height: 36px; white-space: nowrap; }
+.fbtn { position: relative; border: 1px solid var(--accent); background: none; color: var(--accent); border-radius: 999px; padding: 8px 14px; font-size: 14px; font-weight: 600; min-height: 36px; white-space: nowrap; }
 .fbtn.on { background: var(--accent); color: var(--on-accent); }
 .fbtn:disabled { opacity: .5; }
+.fbtn::after { content: ""; position: absolute; inset: -4px -2px; }  /* tap target: 37px -> 45px */
 .hdr > .fbtn { margin-bottom: 4px; }
 .row-between { display: flex; justify-content: space-between; align-items: baseline; }
 .row-between .manage { color: var(--accent); text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 13px; text-decoration: none; }
@@ -372,3 +378,8 @@ img.pic, img.thumb { filter: brightness(.92); border: 1px solid rgb(255 255 255 
 .health .empty .hn { color: var(--warn-text); }
 .sech a.all, .sech button.all { position: relative; }
 .sech a.all::after, .sech button.all::after { content: ""; position: absolute; inset: -18px -10px -8px; }  /* tap target: 18px -> 44px; the heading has 16px of padding above and 8px below, so it never reaches a card */
+
+/* A newer version of the app is deployed (update.tsx): a small bar above the tab bar. It never reloads by itself. */
+.update { position: fixed; left: 12px; right: 12px; bottom: calc(58px + env(safe-area-inset-bottom)); z-index: 50; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; background: var(--card-bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, .55); font-size: 14px; }
+.update span { flex: 1; min-width: 0; }
+.update .btn { flex: none; }
