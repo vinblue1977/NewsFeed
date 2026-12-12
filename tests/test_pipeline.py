@@ -1564,6 +1564,38 @@ def test_a_silent_local_feed_is_not_named_in_the_public_status() -> None:
         ("Eisenkot becomes Israel's new PM. And, why Diane Rehm wants a physician-assisted death", "us", "npr", None),
         ("Hundreds of immigrants join in detention center hunger strikes", "us", "npr", None),
         ("Indonesia elects new vice president", "world", "bbc-world", None),
+        ("11 dead, over 1,700 injured in blast at Serbian explosives factory", "us", "abc", "world"),
+        ("Huge blast levels Serbian explosives factory, killing at least 11", "us", "pbs", "world"),
+        ("Earthquake strikes northern Japan, tsunami warning issued", "us", "nbc", "world"),
+        ("Israeli airstrike kills nine in Gaza", "us", "abc", "world"),
+        ("Russian missiles hit Kyiv overnight", "us", "cbs", "world"),
+        ("Russian hackers attack a Texas hospital", "us", "abc", None),  # set in a US state
+        ("Chinese drone attack on US base wounds troops", "us", "nbc", None),  # names the US
+        ("Ukrainian refugees find new homes in Ohio", "us", "npr", None),  # no disaster or conflict word
+        ("Israeli ambassador shot outside embassy in Washington DC", "us", "cbs", None),
+        ("Ukraine war strains Europe: Morning Rundown", "us", "nbc", None),  # a roundup stays where it is
+        ("Blast at Serbian explosives factory", "world", "bbc-world", None),  # already world
+        ("Russia launches drone attack on Kyiv", "us", "cbs", "world"),  # a country's name makes a looser conflict word enough
+        ("Venezuelan migrants protest deportation flights", "us", "npr", None),
+        ("Chinese drone maker DJI faces ban", "us", "cbs", None),
+        ("Notre Dame Irish collapse in the fourth quarter", "us", "abc", None),
+        ("French Open: Swiatek wins at 3 pm", "us", "abc", None),
+        (
+            "Russian hackers attack Georgia hospital",
+            "us",
+            "abc",
+            None,
+        ),  # a nationality alone does not make a loose word world news
+        ("FBI arrests Chinese national over drone attack plot", "us", "nbc", None),
+        ("Israeli ambassador shot outside the embassy in D.C.", "us", "cbs", None),
+        ("Earthquake shakes Puerto Rico as Spanish rescuers arrive", "us", "nbc", None),  # a US territory
+        ("General grilled by senators over Kuwait attack early in Iran war", "us", "cbs", None),  # a US hearing
+        (
+            "Zohran Mamdani celebrates Benjamin Netanyahu's loss in Israeli election",
+            "us",
+            "fox",
+            None,
+        ),  # a US politician's reaction
     ],
 )
 def test_misfiled_stories_get_a_better_topic(title: str, topic: str, source_id: str, expected: str | None) -> None:

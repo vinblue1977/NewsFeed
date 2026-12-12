@@ -22,6 +22,7 @@ from ingest.sources import (
     POLITICS_RE,
     SPORT_ANGLE_RE,
     SPORT_LEAK_RE,
+    US_STATES,
     WORLD_ANGLE_RE,
     Source,
 )
@@ -168,17 +169,39 @@ FOREIGN_COUNTRY = re.compile(
     r"|Philippines|Poland|Portugal|Romania|Russia|Saudi Arabia|Serbia|Somalia|South Africa|South Korea|Spain|Sri Lanka|Sudan"
     r"|Sweden|Switzerland|Syria|Taiwan|Thailand|Tunisia|Ukraine|Venezuela|Vietnam|Yemen|Zimbabwe)(?:'s|’s)?\b"
 )
+# A foreign nationality ("Serbian explosives factory"). "Indian", "Mexican" and "Turkish" are left out: they are also US things.
+FOREIGN_DEMONYM = re.compile(
+    r"\b(?:Afghan|Argentin(?:e|ian)|Austrian|Bangladeshi|Belarusian|Belgian|Brazilian|Bulgarian|Cambodian"
+    r"|Canadian|Chilean|Chinese|Colombian|Croatian|Cuban|Danish|Ecuadorian|Egyptian|Ethiopian|Finnish|German"
+    r"|Ghanaian|Haitian|Hungarian|Indonesian|Iranian|Iraqi|Israeli|Italian|Japanese|Kenyan|Lebanese|Libyan"
+    r"|Malaysian|Nepalese|Nigerian|Norwegian|Pakistani|Peruvian|Philippine|Polish|Portuguese|Romanian|Russian|Saudi|Serbian"
+    r"|Somali|Sudanese|Swedish|Syrian|Taiwanese|Ukrainian|Venezuelan|Vietnamese|Yemeni)\b"
+)
+# A disaster or an attack that names its victims: with a foreign country or nationality and no US word, a general US feed's story
+# is world news. Looser conflict words (war, attack, drone, protest, crash...) count only beside a country's name, not a
+# nationality, which is too often a US resident ("Venezuelan migrants protest", "Chinese drone maker faces ban").
+DISASTER_WORDS = re.compile(
+    r"\b(?:blasts?|explosions?|explosives|earthquakes?|quakes?|tsunami|floods?|flooding|typhoon|cyclone|air ?strikes?"
+    r"|strikes?\s+(?:kills?|killed|hits?)|missiles?|shelling|ceasefire|invasion|massacre|stampede|death toll|bombings?)\b",
+    re.IGNORECASE,
+)
+CONFLICT_WORDS = re.compile(
+    r"\b(?:war|attacks?|troops|drones?|bomb\w*|crash(?:es)?|collapse|hostages?|protests?|protesters|riots?|clashes|strikes?)\b",
+    re.IGNORECASE,
+)
 US_WORDS = re.compile(
     r"\b(?:US|U\.S\.?|USA|America|Americans?|Trump|Biden|Vance|Rubio|Washington|White House|Congress|Senate|Pentagon"
-    r"|federal|Democrats?|Republicans?|GOP)\b"
+    r"|federal|Democrats?|Republicans?|GOP|D\.C\.?|DC|senators?|lawmakers|governors?|mayors?|Mamdani|Hegseth"
+    r"|FBI|ICE|police|sheriff|border|immigra\w+|migrants?|deport\w+|campus|NFL|NBA|MLB|NCAA)\b"
 )
+US_STATE = re.compile(rf"\b(?:{US_STATES}|Puerto Rico|Guam)\b")  # a story set in a US state or territory is a US story
 ROUNDUP = re.compile(r"\bRundown\b|\. And,? ", re.IGNORECASE)  # a headline that bundles several stories: left where it is
 
 
 def corrected_topic(item: dict[str, Any]) -> str | None:
     """A better topic for a clearly misfiled story, or None to keep its own. Business, then World, for a general outlet's
     technology-feed story with no technology words; World for a US-feed story about a foreign country's government or election
-    that does not name the US."""
+    that does not name the US (or about a disaster, attack or conflict there: "Serbian explosives factory blast")."""
     title = item["title"]
     if item["topic"] == "tech" and item.get("source_id") == "ars" and re.search(ARS_HEALTH_PATH, urlsplit(item["url"]).path):
         return "us"  # Ars Technica's health section (medical bills, the CDC) is US health news
@@ -187,14 +210,12 @@ def corrected_topic(item: dict[str, Any]) -> str | None:
             return "business"
         if WORLD_WORDS.search(title):
             return "world"
-    if (
-        item["topic"] == "us"
-        and FOREIGN_COUNTRY.search(title)
-        and GOVERNMENT_WORDS.search(title)
-        and not US_WORDS.search(title)
-        and not ROUNDUP.search(title)
-    ):
-        return "world"
+    if item["topic"] == "us" and not (US_WORDS.search(title) or US_STATE.search(title) or ROUNDUP.search(title)):
+        country = FOREIGN_COUNTRY.search(title)
+        if country and (GOVERNMENT_WORDS.search(title) or CONFLICT_WORDS.search(title)):
+            return "world"
+        if (country or FOREIGN_DEMONYM.search(title)) and DISASTER_WORDS.search(title):
+            return "world"
     return None
 
 
