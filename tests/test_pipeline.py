@@ -1651,7 +1651,7 @@ def test_a_story_its_source_stops_listing_stays_until_the_grace_runs_out() -> No
         {"id": "x"},
     ]
     items = [_story(1), _story(0, hours=0.5)]
-    assert carry_over(items, ok, previous, now=NOW) == 2
+    assert carry_over(items, ok, previous, now=NOW, sources=[]) == 2
     assert [i["id"] for i in items] == ["id0", "id1", "id2", "id5"]
     assert items[2] == {**_story(2), "unlisted": NOW.isoformat(timespec="seconds")}
     assert items[3]["unlisted"] == (NOW - timedelta(hours=1)).isoformat(timespec="seconds")
@@ -1661,8 +1661,114 @@ def test_a_story_its_source_stops_listing_stays_until_the_grace_runs_out() -> No
 def test_carry_over_respects_the_per_source_cap() -> None:
     items = [_story(n) for n in range(pipeline.MAX_PER_SOURCE - 1)]
     previous = [_story(100), _story(101)]
-    assert carry_over(items, {"abc-us": {"ok": True}}, previous, now=NOW) == 1
+    assert carry_over(items, {"abc-us": {"ok": True}}, previous, now=NOW, sources=[]) == 1
     assert len(items) == pipeline.MAX_PER_SOURCE
+
+
+def _carry(previous: list[Any], sources: list[Source]) -> list[dict[str, Any]]:
+    """What the next run keeps of `previous` when every source is fetched fine and lists nothing."""
+    items: list[dict[str, Any]] = []
+    carry_over(items, {s.id: {"ok": True} for s in sources}, previous, now=NOW, sources=sources)
+    return items
+
+
+def test_a_story_dropped_by_a_source_rule_since_it_was_listed_is_not_carried_over() -> None:
+    """A rule shipped after a story was listed (a world feed's sport, a skipped title, a section) drops it on the next run, not
+    when the three hour grace runs out."""
+    world = Source("aj", "Al Jazeera", "https://aj.example/f", "world")
+    sport = {
+        **_story(1, source_id="aj", topic="world"),
+        "title": "Chelsea beat City",
+        "url": "https://aj.example/sports/football/1",
+    }
+    news = {**_story(2, source_id="aj", topic="world"), "title": "Talks resume in Geneva", "url": "https://aj.example/news/2"}
+    assert [i["id"] for i in _carry([sport, news], [world])] == ["id2"]
+    # without the source list the story only gets the shared filters, as before
+    kept: list[dict[str, Any]] = []
+    assert carry_over(kept, {"aj": {"ok": True}}, [sport, news], now=NOW, sources=[]) == 2
+    tennis = Source("t", "ESPN", "https://t.example/f", "sports", "tennis", skip_title=r"(?i)\bpickleball\b")
+    pickle = {**_story(3, source_id="t", topic="sports", subtopic="tennis"), "title": "Tiafoe plays a Pickleball event"}
+    assert _carry([pickle], [tennis]) == []
+    skipped = Source("s", "S", "https://s.example/f", "us", skip_path=r"^/lifestyle/")
+    assert _carry([{**_story(4, source_id="s"), "url": "https://s.example/lifestyle/x"}], [skipped]) == []
+    only = Source("o", "O", "https://o.example/f", "us", only_matching=r"\bsenate\b")
+    assert [
+        i["id"] for i in _carry([_story(5, source_id="o", summary="the Senate votes"), _story(6, source_id="o")], [only])
+    ] == ["id5"]
+
+
+def test_a_sports_leak_is_dropped_and_a_misfiled_story_is_moved_when_carried_over() -> None:
+    news = Source("npr", "NPR", "https://npr.example/f", "us")
+    bbc = Source("bbc-tech", "BBC News", "https://bbc.example/f", "tech")
+    leak = {**_story(1, source_id="npr"), "title": "U.S. draw sets up Sweden showdown at 2027 Women's World Cup"}
+    oil = {
+        **_story(2, source_id="bbc-tech", topic="tech"),
+        "title": "Oil price falls to lowest since August on US-Iran war peace hopes",
+    }
+    politics = {**_story(3, source_id="npr"), "title": "Senate leaders near a deal to avert a shutdown"}
+    plain = _story(4, source_id="npr")
+    kept = {i["id"]: i for i in _carry([leak, oil, politics, plain], [news, bbc])}
+    assert sorted(kept) == ["id2", "id3", "id4"]
+    assert kept["id2"]["topic"] == "business"  # moved, as a fresh story would be
+    assert kept["id3"].get("subtopic") == "politics"  # tagged, as a fresh story would be
+    assert kept["id4"] == {**plain, "unlisted": NOW.isoformat(timespec="seconds")}  # an ordinary story is carried unchanged
+
+
+def test_a_story_already_moved_to_another_topic_stays_there_when_carried_over() -> None:
+    """The stored topic is the corrected one; screening it again must neither undo the move nor drop the story."""
+    bbc = Source("bbc-tech", "BBC News", "https://bbc.example/f", "tech")
+    moved = {
+        **_story(1, source_id="bbc-tech", topic="business"),
+        "title": "Oil price falls to lowest since August on US-Iran war hopes",
+    }
+    once = _carry([moved], [bbc])
+    assert [(i["id"], i["topic"]) for i in once] == [("id1", "business")]
+    assert [(i["id"], i["topic"]) for i in _carry(once, [bbc])] == [("id1", "business")]  # and again on the run after
+
+
+def test_a_carried_over_story_gets_the_verdict_a_fresh_one_gets() -> None:
+    """The same rules, the same answer: each story is fetched fresh (collect) and carried over from the feed that listed it."""
+    cases = [
+        (
+            Source("aj", "Al Jazeera", "https://aj.example/f", "world"),
+            "Netflix wins rights",
+            "https://aj.example/sports/football/1",
+        ),
+        (Source("aj", "Al Jazeera", "https://aj.example/f", "world"), "Talks resume in Geneva", "https://aj.example/news/1"),
+        (
+            Source("npr", "NPR", "https://npr.example/f", "us"),
+            "U.S. draw sets up Sweden showdown at 2027 Women's World Cup",
+            "https://npr.example/1",
+        ),
+        (
+            Source("npr", "NPR", "https://npr.example/f", "us"),
+            "Senate leaders near a deal to avert a shutdown",
+            "https://npr.example/2",
+        ),
+        (Source("npr", "NPR", "https://npr.example/f", "us"), "Deals: MacBook Air $400 off", "https://npr.example/3"),
+        (
+            Source("t", "ESPN", "https://t.example/f", "sports", "tennis", skip_title=r"(?i)\bpickleball\b"),
+            "A pickleball night",
+            "https://t.example/4",
+        ),
+        (
+            Source("t", "ESPN", "https://t.example/f", "sports", "tennis", skip_title=r"(?i)\bpickleball\b"),
+            "Keys sits out the Open",
+            "https://t.example/5",
+        ),
+    ]
+    for source, title, url in cases:
+        fresh, _ = collect([source], now=NOW, fetcher=lambda _u, t=title, u=url: rss((t, u, "", "Fri, 13 Nov 2026 11:00:00 GMT")))
+        stored = {
+            **_story(1, source_id=source.id, topic=source.topic),
+            "title": title,
+            "url": url,
+            "published": "2026-11-13T11:00:00+00:00",
+            **({"subtopic": source.subtopic} if source.subtopic else {}),
+        }
+        carried = _carry([stored], [source])
+        assert [i["title"] for i in carried] == [i["title"] for i in fresh], title
+        assert [(i["topic"], i.get("subtopic")) for i in carried] == [(i["topic"], i.get("subtopic")) for i in fresh], title
 
 
 def test_sports_and_tv_recaps_in_news_and_tech_feeds_are_dropped_unless_there_is_an_angle() -> None:

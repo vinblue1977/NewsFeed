@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from typing import Any
 from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit, urlunsplit
 
@@ -261,6 +262,80 @@ def _mentions(item: dict[str, Any], pattern: re.Pattern[str]) -> bool:
     return pattern.search(f"{item['title']} {item['summary']}") is not None
 
 
+class _Rules:
+    """The compiled patterns of the per-story screening, built once per run and shared by `collect` and `carry_over`."""
+
+    def __init__(self) -> None:
+        self.politics = re.compile(POLITICS_RE, re.IGNORECASE)
+        self.not_politics = re.compile(NOT_POLITICS_RE, re.IGNORECASE)
+        self.not_world_path = re.compile(NOT_WORLD_PATH, re.IGNORECASE)
+        self.not_world_title = re.compile(NOT_WORLD_TITLE, re.IGNORECASE)
+        self.world_angle = re.compile(WORLD_ANGLE_RE)
+        self.sport_leak = re.compile(SPORT_LEAK_RE, re.IGNORECASE)
+        self.sport_angle = re.compile(SPORT_ANGLE_RE, re.IGNORECASE)
+        self.not_tech = re.compile(NOT_TECH_TITLE, re.IGNORECASE)
+        self.ars_entertainment = re.compile(ARS_ENTERTAINMENT_PATH)
+
+
+@cache
+def _rules() -> _Rules:
+    return _Rules()
+
+
+# What `screen` says about a story: dropped for good (counted as blocked), dropped by a source or topic rule (counted as
+# filtered), or dropped without a count (a local story that names no nearby place).
+BLOCKED, FILTERED, UNPLACED = "blocked", "filtered", "unplaced"
+
+
+def screen(
+    item: dict[str, Any], source: Source, rules: _Rules, place_re: re.Pattern[str] | None = None
+) -> tuple[str | None, bool]:
+    """Every rule a story must pass after its age: the shared filters, then the source's own (local place check, noise pages,
+    section and title skips, the world feed's sport and arts, `only_matching`), then the topic fixes (a clearly misfiled story is
+    moved, a sports or TV leak from a news feed is dropped, a politics story gets its sub-topic, a sports story a politics feed
+    filed is demoted to plain US). Returns (BLOCKED, FILTERED, UNPLACED or None to keep it, whether the story was given another
+    topic). It changes `item` in place (topic, sub-topic) exactly as a fresh story is changed, so `carry_over` can run the same
+    rules over a story kept from the last feed and a newly shipped rule takes effect on the next run. Only stored fields are
+    used."""
+    if block_reason(item):
+        return BLOCKED, False
+    if source.topic == "local" and not source.trusted and not (place_re and _mentions(item, place_re)):
+        return UNPLACED, False
+    searched = source.topic == "local" and (source.vetted or not source.trusted)  # not an official or alert feed
+    if searched and _search_noise(item):
+        return FILTERED, False
+    if source.vetted and not (_from_local_publisher(item) or (place_re and _mentions(item, place_re))):
+        return FILTERED, False  # the search matches places anywhere in an article: an outside paper's story must name one
+    if source.news_only and not headline_like(item):
+        return FILTERED, False
+    if source.skip_path and re.search(source.skip_path, urlsplit(item["url"]).path, re.IGNORECASE):
+        return FILTERED, False
+    if source.skip_title and re.search(source.skip_title, item["title"]):  # case-sensitive on purpose
+        return FILTERED, False
+    if source.topic == "world" and _not_world(item, rules.not_world_path, rules.not_world_title, rules.world_angle):
+        return FILTERED, False  # sport, music, arts or a local US incident from a wholesale world feed: no other home
+    if source.only_matching and not re.search(source.only_matching, f"{item['title']} {item['summary']}", re.IGNORECASE):
+        return FILTERED, False
+    moved = False
+    if topic := corrected_topic(item):
+        item["topic"] = topic
+        item.pop("subtopic", None)  # the source's sub-topic belongs to the section the story left
+        moved = True
+    if _leaked(item, rules.sport_leak, rules.sport_angle, rules.not_tech, rules.ars_entertainment):
+        return FILTERED, moved  # sport or a TV recap in a news or technology feed: no section of its own
+    if item["topic"] == "us" and not item.get("subtopic") and rules.politics.search(item["title"]):
+        item["subtopic"] = "politics"  # a politics story from a general US feed still lands in the politics sections
+    title = item["title"]
+    if (
+        item["topic"] == "us"
+        and item.get("subtopic") == "politics"
+        and rules.not_politics.search(title)
+        and not rules.politics.search(title)
+    ):
+        item.pop("subtopic")  # a sports or entertainment story a politics feed filed under its section: a plain US story
+    return None, moved
+
+
 def collect(
     sources: Iterable[Source],
     nearby: Iterable[str] = (),
@@ -301,15 +376,7 @@ def collect(
     pool.shutdown(wait=False, cancel_futures=True)  # stragglers are abandoned, not waited for
     results = [f.result() if f.done() else (source, [], "timed out") for source, f in futures]
 
-    politics = re.compile(POLITICS_RE, re.IGNORECASE)
-    not_politics = re.compile(NOT_POLITICS_RE, re.IGNORECASE)
-    not_world_path = re.compile(NOT_WORLD_PATH, re.IGNORECASE)
-    not_world_title = re.compile(NOT_WORLD_TITLE, re.IGNORECASE)
-    world_angle = re.compile(WORLD_ANGLE_RE)
-    sport_leak = re.compile(SPORT_LEAK_RE, re.IGNORECASE)
-    sport_angle = re.compile(SPORT_ANGLE_RE, re.IGNORECASE)
-    not_tech = re.compile(NOT_TECH_TITLE, re.IGNORECASE)
-    ars_entertainment = re.compile(ARS_ENTERTAINMENT_PATH)
+    rules = _rules()
     items: dict[str, dict[str, Any]] = {}
     by_headline: dict[tuple[str, str], dict[str, Any]] = {}
     by_id: dict[str, dict[str, Any]] = {}
@@ -320,9 +387,6 @@ def collect(
         blocked = 0
         filtered = 0
         duplicates = 0
-        only = re.compile(source.only_matching, re.IGNORECASE) if source.only_matching else None
-        skip = re.compile(source.skip_path, re.IGNORECASE) if source.skip_path else None
-        skip_title = re.compile(source.skip_title) if source.skip_title else None  # case-sensitive on purpose
         for item in sorted(parsed, key=lambda i: i["published"], reverse=True):
             if kept >= MAX_PER_SOURCE:  # the cap counts stories that survive the filters, not raw entries
                 break
@@ -333,50 +397,17 @@ def collect(
                 continue
             if published > now:  # a small clock or timezone slip: never show a story from the future
                 item["published"] = now.isoformat(timespec="seconds")
-            if block_reason(item):
+            verdict, retopiced = screen(item, source, rules, place_re)
+            if retopiced:
+                moved.add(item["id"])  # a duplicate must not tag the story for the section it left
+            if verdict == BLOCKED:
                 blocked += 1
                 continue
-            if source.topic == "local" and not source.trusted and not (place_re and _mentions(item, place_re)):
-                continue
-            searched = source.topic == "local" and (source.vetted or not source.trusted)  # not an official or alert feed
-            if searched and _search_noise(item):
+            if verdict == FILTERED:  # counted as "filtered": a source or topic rule dropped it
                 filtered += 1
                 continue
-            if source.vetted and not (_from_local_publisher(item) or (place_re and _mentions(item, place_re))):
-                filtered += 1  # the search matches places anywhere in an article: an outside paper's story must name one
+            if verdict == UNPLACED:
                 continue
-            if source.news_only and not headline_like(item):
-                filtered += 1
-                continue
-            if skip and skip.search(urlsplit(item["url"]).path):  # counted as "filtered", like news_only and only_matching
-                filtered += 1
-                continue
-            if skip_title and skip_title.search(item["title"]):
-                filtered += 1
-                continue
-            if source.topic == "world" and _not_world(item, not_world_path, not_world_title, world_angle):
-                filtered += 1  # sport, music, arts or a local US incident from a wholesale world feed: no other home
-                continue
-            if only and not only.search(f"{item['title']} {item['summary']}"):
-                filtered += 1
-                continue
-            if topic := corrected_topic(item):
-                item["topic"] = topic
-                item.pop("subtopic", None)  # the source's sub-topic belongs to the section the story left
-                moved.add(item["id"])
-            if _leaked(item, sport_leak, sport_angle, not_tech, ars_entertainment):
-                filtered += 1  # sport or a TV recap in a news or technology feed: no section of its own
-                continue
-            if item["topic"] == "us" and not item.get("subtopic") and politics.search(item["title"]):
-                item["subtopic"] = "politics"  # a politics story from a general US feed still lands in the politics sections
-            title = item["title"]
-            if (
-                item["topic"] == "us"
-                and item.get("subtopic") == "politics"
-                and not_politics.search(title)
-                and not politics.search(title)
-            ):
-                item.pop("subtopic")  # a sports or entertainment story a politics feed filed under its section: a plain US story
             key = _dedupe_key(item["url"])
             same_headline = (item["source"].lower(), item["title"].lower())  # a direct feed and Google News carry one story
             # The same id under another URL: a publisher that lists a story twice, once at its old address (feeds.story_key).
@@ -413,12 +444,20 @@ def carry_over(
     status: dict[str, dict[str, Any]],
     previous: Iterable[Any],
     now: datetime | None = None,
+    *,
+    sources: Iterable[Source],
 ) -> int:
     """Add to `items` (newest first) the stories of the feed written last time that their source, fetched fine this run, no
     longer lists, for UNLISTED_GRACE after it first missed them (`unlisted`), within MAX_AGE and MAX_PER_SOURCE, and only
-    if they still pass the filters. Local stories are not carried over (each run re-checks them against the nearby places).
-    A story listed again loses its `unlisted` mark. Returns how many were added."""
+    if they still pass the filters: the same `screen` a fresh story goes through (given `sources`, to look each story's source
+    up by id), so a rule shipped since the story was first listed drops it, or moves it to another topic, on the next run
+    and not when the grace runs out (`sources` is required, so a caller cannot silently skip this). A story whose source is not
+    in `sources` only gets the shared filters; every source that was fetched is in it. Local stories are not carried
+    over (each run re-checks them against the nearby places). A story listed again loses its `unlisted` mark. Returns how many
+    were added."""
     now = now or datetime.now(UTC)
+    known = {s.id: s for s in sources}
+    rules = _rules()
     fetched = {sid for sid, s in status.items() if s.get("ok")}
     ids = {i["id"] for i in items}
     keys = {_dedupe_key(i["url"]) for i in items}
@@ -442,9 +481,15 @@ def carry_over(
             continue
         if published.tzinfo is None or unlisted.tzinfo is None:
             continue
-        if now - published > MAX_AGE or now - unlisted > UNLISTED_GRACE or block_reason(old):
+        if now - published > MAX_AGE or now - unlisted > UNLISTED_GRACE:
             continue
         item = {k: v for k, v in old.items() if k not in _DERIVED}
+        source = known.get(item["source_id"])
+        if source is None:
+            if block_reason(item):
+                continue
+        elif screen(item, source, rules)[0]:  # (it may also come back moved to another topic)
+            continue
         item["unlisted"] = unlisted.isoformat(timespec="seconds")
         items.append(item)
         ids.add(item["id"])

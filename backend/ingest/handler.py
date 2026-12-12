@@ -65,7 +65,7 @@ def build_feed(
     official, alerts = merged_local_feeds(location, cached_local_feeds())
     sources = [*SOURCES, *local_sources(location["feeds"], official, alerts)]
     items, status = collect(sources, location["nearby"])
-    carry_over(items, status, earlier or [])  # a story its source stopped listing stays a while
+    carry_over(items, status, earlier or [], sources=sources)  # a story its source stopped listing stays a while (if it passes)
     alert_ids = {i["id"] for i in items if i.pop("_alert", False)}  # the flag never reaches feed.json
     bodies = {i["id"]: i.pop("_html") for i in items if "_html" in i}  # the raw HTML never goes into feed.json or clustering
     try:
