@@ -78,6 +78,28 @@ NOT_POLITICS_RE = (
 )
 
 
+# Sports and entertainment stories a general US, business or technology feed carries (a World Cup draw in NPR's top stories, a
+# TV season recap in a gadget feed). They have no other home (the Sports tab is NFL, cricket and tennis only), so they are
+# dropped, unless the headline has a business, legal, political, crime or streaming-rights angle ("MLB lockout", "Netflix wins
+# World Cup rights", "UFC fighters charged"): that is news about the sport, not the sport.
+# NFL words are left out on purpose: the Sports tab covers the NFL, so an NFL story is not one without a home.
+SPORT_LEAK_RE = (
+    r"\b(?:World Cup|FIFA|Premier League|Champions League|NBA|WNBA|MLB|NHL|MLS|NCAA|UFC|MMA|NASCAR|World Series|Stanley Cup"
+    r"|March Madness)\b"
+)
+SPORT_ANGLE_RE = (
+    r"\b(?:lockouts?|unions?|strike|rights|paywalls?|antitrust|lawsuits?|sues?|sued|charged|charges|plea|guilty"
+    r"|indicted|gambling|betting|arrests?|arrested|bankrupt\w*|billions?|millions?|stocks?|shares|earnings|tariffs?|bans?"
+    r"|banned|visas?|sanctions?|Congress|Senate|Trump|courts?|tax\w*|Netflix|Amazon|Fox|ESPN|stream\w*|broadcast\w*"
+    r"|boycott\w*|investigat\w*|probes?|scheme|fixing|rigging|fraud|dies|dead|death|killed|shootings?)\b"
+)
+# A TV or film recap in a technology feed ("'Percy Jackson' season 3 ending explained"), and the Ars Technica sections that
+# are not technology.
+NOT_TECH_TITLE = r"\b(?:season \d+|ending explained|series finale|season finale|episode \d+)\b"
+ARS_ENTERTAINMENT_PATH = r"^/culture/"  # film and TV reviews and recaps
+ARS_HEALTH_PATH = r"^/health/"  # US health news (medical bills, the CDC): a US story, not a technology one
+
+
 # Wholesale World feeds (Al Jazeera, France 24, the Guardian's world feed) also carry sport, music and arts, and the odd local US
 # fire. The URL names the section, which is a reliable signal; the Sports tab is NFL, cricket and tennis only and film has its
 # own tiles, so these stories have no other home and are dropped from World. A sports-section story that is really politics or
@@ -219,7 +241,7 @@ SOURCES: tuple[Source, ...] = (
     ),
     _s("espn-nfl", "ESPN", "https://www.espn.com/espn/rss/nfl/news", "sports", "nfl"),
     _s("cricinfo", "ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports", "cricket"),
-    _s("espn-tennis", "ESPN", "https://www.espn.com/espn/rss/tennis/news", "sports", "tennis"),
+    _s("espn-tennis", "ESPN", "https://www.espn.com/espn/rss/tennis/news", "sports", "tennis", skip_title=r"(?i)\bpickleball\b"),
     _s("guardian-tennis", "The Guardian", "https://www.theguardian.com/sport/tennis/rss", "sports", "tennis"),
     # Entertainment (Browse tiles only: bollywood, south, hollywood)
     _s("bollywoodhungama", "Bollywood Hungama", "https://www.bollywoodhungama.com/rss/news.xml", "entertainment", "bollywood"),

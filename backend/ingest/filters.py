@@ -119,6 +119,33 @@ NOISE_TITLE = re.compile(
     r"|^LIVE: [\w ]+ Live$"  # "LIVE: ABC News Live", the channel's stream
 )
 
+# Guides and live pages that are not stories: "How to watch ..." viewing guides, "live stream, can I watch free?" explainers,
+# lists of what is new on a streaming service, shopping listicles ("... You Can Buy In 2026"), and live-blog or live-video pages
+# (a "– US politics live" suffix, a "LIVE:" or "WATCH LIVE:" prefix, "Tyson Fury vs Anthony Joshua LIVE: ..."). The articles
+# cover the same news. "livestreamed" (a verb in a headline) and "Live Results:" (an election page) do not match.
+GUIDE_TITLE = re.compile(
+    r"^how to watch\b.{0,140}(?:\bonline\b|\bstreams?\b|\bfree\b|from anywhere"
+    r"|\bon (?:apple tv|netflix|peacock|prime|max|hulu|tv|abc|nbc|cbs|fox|espn)"
+    r"|\blive\b|tonight|today|this weekend|tv schedule)"
+    r"|\blive ?stream\s*[—–:-]\s*(?:can i|how (?:to|do i)|where to|watch|free)"  # "... live stream — can I watch for free?"
+    r"|^\d{1,2} new (?:to|on) (?:netflix|prime video|max|hulu|disney\+?|apple tv\+?|peacock|paramount\+?)\b"
+    r"|^\d{1,3} (?:of the )?(?:least|most|best|worst|cheapest) .{0,80}\byou can buy\b",
+    re.IGNORECASE,
+)
+_LIVE_SECTION = (
+    r"(?:(?:US|UK|Australia|Europe|World|Middle East|Ukraine|Gaza|Business|Politics|Sport|News|Cricket|Football|Economy"
+    r"|Markets)\s+)*"
+)
+LIVE_TITLE = re.compile(
+    r"\s[–—-]\s" + _LIVE_SECTION + r"live$"  # "... – US politics live"
+    r"|\s[–—-]\s(?:latest|live) (?:news|updates?)$"  # "... – latest news" (a Guardian live blog)
+    r"|^(?:watch live|live updates?)\s*[:|]"  # "WATCH LIVE: ...", "LIVE UPDATES | ..."
+    r"|^live:\s",  # "LIVE: Officials give update ..."
+    re.IGNORECASE,
+)
+# Capitals only: "where we live: ..." is a headline. "Tyson Fury vs Anthony Joshua LIVE: ...".
+LIVE_CAPS_TITLE = re.compile(r"^[^:]{3,60}\sLIVE:\s")
+
 # Holiday-event guides ("July 4th fireworks near me") that a local search keeps returning all year. Holiday -> its month.
 SEASONAL = (
     (re.compile(r"\b(?:July 4th|4th of July|Fourth of July|Independence Day)\b", re.IGNORECASE), 7),
@@ -165,6 +192,8 @@ def low_value_reason(item: dict[str, Any], domains: list[str], path: str) -> str
         for site, pattern in NOISE_PATHS:
             if host_matches(domain, {site}) and pattern.search(path):
                 return "promo" if site in _PROMO_SITES else "noise"
+    if GUIDE_TITLE.search(title) or LIVE_TITLE.search(title) or LIVE_CAPS_TITLE.search(title):
+        return "noise"
     if NOISE_TITLE.search(title) or _out_of_season(item) or (VIDEO_PATH.search(path) and not item.get("summary")):
         return "noise"
     return None

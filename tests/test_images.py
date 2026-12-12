@@ -1,4 +1,5 @@
 import io
+import struct
 import time
 import urllib.request
 from datetime import datetime
@@ -152,7 +153,7 @@ def item(i: str, image: str | None = "https://i.example/x") -> dict[str, Any]:
 
 
 def test_attach_stores_new_pictures_and_reuses_known_ones(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(images, "fetch_image", lambda url: (JPEG, "jpg"))
+    monkeypatch.setattr(images, "fetch_image", lambda url, **_: (JPEG, "jpg"))
     s3 = S3()
     items = [item("a" * 16), item("b" * 16), item("c" * 16, None)]
     known = {"b" * 16: fresh("b" * 16 + ".png")}
@@ -163,7 +164,7 @@ def test_attach_stores_new_pictures_and_reuses_known_ones(monkeypatch: pytest.Mo
 
 
 def test_a_failed_download_or_upload_just_means_no_picture(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fetch(url: str) -> tuple[bytes, str]:
+    def fetch(url: str, **_: Any) -> tuple[bytes, str]:
         if url.endswith("bad"):
             raise ImageError("nope")
         return JPEG, "jpg"
@@ -179,12 +180,12 @@ def test_a_failed_download_or_upload_just_means_no_picture(monkeypatch: pytest.M
 
 def test_the_run_is_capped_and_a_slow_download_is_abandoned(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[str] = []
-    monkeypatch.setattr(images, "fetch_image", lambda url: (seen.append(url), (JPEG, "jpg"))[1])
+    monkeypatch.setattr(images, "fetch_image", lambda url, **_: (seen.append(url), (JPEG, "jpg"))[1])
     items = [item(f"{n:016x}", f"https://i.example/{n}") for n in range(images.MAX_PER_RUN + 10)]
     assert attach_images(S3(), "bucket", "data", items, {}) == images.MAX_PER_RUN
     assert len(seen) == images.MAX_PER_RUN and all("img" not in i for i in items[images.MAX_PER_RUN :])
     monkeypatch.setattr(images, "RUN_BUDGET_SECONDS", 0.05)
-    monkeypatch.setattr(images, "fetch_image", lambda url: (__import__("time").sleep(0.5), (JPEG, "jpg"))[1])
+    monkeypatch.setattr(images, "fetch_image", lambda url, **_: (__import__("time").sleep(0.5), (JPEG, "jpg"))[1])
     slow = [item("d" * 16)]
     assert attach_images(S3(), "bucket", "data", slow, {}) == 0 and "img" not in slow[0]
 
@@ -219,7 +220,7 @@ def test_a_picture_is_named_only_while_the_bucket_surely_still_has_it() -> None:
 
 def test_an_old_picture_is_put_again_and_the_feed_records_when(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[str] = []
-    monkeypatch.setattr(images, "fetch_image", lambda url: (seen.append(url), (JPEG, "jpg"))[1])
+    monkeypatch.setattr(images, "fetch_image", lambda url, **_: (seen.append(url), (JPEG, "jpg"))[1])
     s3 = S3()
     last_feed = [
         {"id": "a" * 16, "img": "a" * 16 + ".jpg", "imgAt": "2026-12-06T12:00:00+00:00"},  # a 5-day-old Local story's
@@ -244,7 +245,7 @@ def test_an_old_picture_without_a_way_to_fetch_it_again_is_dropped() -> None:
 
 
 def test_a_late_run_fetches_nothing_new_but_keeps_what_it_has(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(images, "fetch_image", lambda url: pytest.fail("must not fetch"))
+    monkeypatch.setattr(images, "fetch_image", lambda url, **_: pytest.fail("must not fetch"))
     items = [item("a" * 16), item("b" * 16)]
     assert attach_images(S3(), "bucket", "data", items, {"b" * 16: fresh("b" * 16 + ".jpg")}, fetch_new=False) == 0
     assert "img" not in items[0] and items[1]["img"] == "b" * 16 + ".jpg" and "_image" not in items[0]
@@ -376,7 +377,7 @@ def test_known_images_skips_a_borrowed_picture_and_known_misses_reads_the_counts
 def test_failures_are_counted_and_a_story_that_failed_twice_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[str] = []
 
-    def fetch(url: str) -> tuple[bytes, str]:
+    def fetch(url: str, **_: Any) -> tuple[bytes, str]:
         seen.append(url)
         raise ImageError("nope")
 
@@ -392,7 +393,7 @@ def test_failures_are_counted_and_a_story_that_failed_twice_is_left_alone(monkey
 
 def test_only_stories_on_screen_are_fetched_in_their_order(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[str] = []
-    monkeypatch.setattr(images, "fetch_image", lambda url: (seen.append(url), (JPEG, "jpg"))[1])
+    monkeypatch.setattr(images, "fetch_image", lambda url, **_: (seen.append(url), (JPEG, "jpg"))[1])
     monkeypatch.setattr(images, "MAX_PER_RUN", 2)
     monkeypatch.setattr(images, "WORKERS", 1)
     rows = [item(f"{n:016x}", f"https://i.example/{n}") for n in range(5)]
@@ -424,7 +425,7 @@ def test_a_lead_without_a_picture_shows_the_newest_one_of_its_story() -> None:
 
 def test_a_story_that_drops_out_of_one_feed_and_comes_back_is_not_fetched_again(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[str] = []
-    monkeypatch.setattr(images, "fetch_image", lambda url: (seen.append(url), (JPEG, "jpg"))[1])
+    monkeypatch.setattr(images, "fetch_image", lambda url, **_: (seen.append(url), (JPEG, "jpg"))[1])
     s3 = S3()
     assert attach_images(s3, "bucket", "data", [item("a" * 16)], {}) == 1
     back = [item("a" * 16)]
@@ -434,3 +435,58 @@ def test_a_story_that_drops_out_of_one_feed_and_comes_back_is_not_fetched_again(
     monkeypatch.setattr(images.time, "time", lambda: later)  # long after: the bucket may have expired it
     again = [item("a" * 16)]
     assert attach_images(s3, "bucket", "data", again, {}) == 1 and len(seen) == 2
+
+
+def _png(width: int, height: int) -> bytes:
+    return b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + struct.pack(">II", width, height) + b"0" * 2000
+
+
+def _webp_lossy(width: int, height: int) -> bytes:
+    return b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x00" * 7 + b"\x9d\x01\x2a" + struct.pack("<HH", width, height) + b"0" * 2000
+
+
+def _jpeg(width: int, height: int) -> bytes:
+    sof = b"\xff\xc0\x00\x11\x08" + struct.pack(">HH", height, width) + b"\x03" + b"0" * 9
+    return b"\xff\xd8\xff\xe0\x00\x04ab" + sof + b"0" * 2000
+
+
+def test_dimensions_are_read_from_png_webp_and_jpeg_headers() -> None:
+    assert images.dimensions(_png(256, 144)) == (256, 144)
+    assert images.dimensions(_webp_lossy(256, 256)) == (256, 256)
+    assert images.dimensions(_jpeg(800, 450)) == (800, 450)
+    assert images.dimensions(b"RIFF\x00\x00\x00\x00WEBPVP8L" + b"\x00" * 5 + struct.pack("<I", (99 << 14) | 199) + b"0" * 50) == (
+        200,
+        100,
+    )
+    vp8x = b"RIFF\x00\x00\x00\x00WEBPVP8X" + b"\x00" * 8 + (639).to_bytes(3, "little") + (359).to_bytes(3, "little")
+    assert images.dimensions(vp8x) == (640, 360)
+    assert images.dimensions(b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x00" * 40) is None  # no keyframe start code: not trusted
+    assert images.dimensions(b"GIF89a") is None
+    assert images.dimensions(b"\x89PNG\r\n\x1a\n") is None  # a truncated header
+
+
+def test_a_small_square_picture_is_an_icon_but_small_wide_ones_and_big_squares_are_not() -> None:
+    assert images.is_icon(_webp_lossy(256, 256))  # Phoronix's category logos
+    assert images.is_icon(_png(128, 120))
+    assert not images.is_icon(_png(300, 300))  # over the limit
+    assert not images.is_icon(_png(240, 135))  # BBC's smallest thumbnails are real photos
+    assert not images.is_icon(_png(600, 600))  # a big square picture is a photo
+    assert not images.is_icon(PNG)  # a header that cannot be read is not judged
+
+
+def test_a_story_pages_icon_is_refused_but_a_feeds_small_square_thumbnail_is_kept(
+    monkeypatch: pytest.MonkeyPatch, public: None
+) -> None:
+    monkeypatch.setattr(images._OPENER, "open", lambda req, timeout: Resp(_webp_lossy(256, 256)))
+    with pytest.raises(ImageError, match="icon"):
+        fetch_image("https://i.example/wine.webp", from_page=True)  # an og:image read from the story's page
+    assert fetch_image("https://i.example/thumb.webp")[1] == "webp"  # a thumbnail the feed itself named
+
+
+def test_attach_refuses_a_page_icon_and_takes_the_private_flag_off(monkeypatch: pytest.MonkeyPatch, public: None) -> None:
+    monkeypatch.setattr(images._OPENER, "open", lambda req, timeout: Resp(_webp_lossy(256, 256)))
+    page_item = {**item("a" * 16, "https://i.example/icon.webp"), "_page": True}
+    feed_item = item("b" * 16, "https://i.example/thumb.webp")
+    assert attach_images(S3(), "bucket", "data", [page_item, feed_item], {}) == 1
+    assert "img" not in page_item and feed_item["img"].endswith(".webp")
+    assert "_page" not in page_item

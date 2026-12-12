@@ -234,3 +234,53 @@ def test_slashgear_rules_do_not_apply_to_other_sites() -> None:
 def test_finance_discount_titles_pass_on_other_sites() -> None:
     intel = story("Intel shares trade at a deep discount to TSMC", "https://www.reuters.com/a", domain="reuters.com")
     assert block_reason(intel) is None
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "How to watch ‘A Charlie Brown Christmas’ for free on Apple TV this weekend",
+        "How to watch PDC World Darts Championship 2027 — free streams, TV schedule",
+        "How to watch 'Garfield' online — stream the fresh take on the animated icon from anywhere",
+        "Tyson Fury vs Anthony Joshua live stream — can I watch for free?",
+        "3 new to Netflix movies to watch this weekend — including one of Netflix’s most acclaimed originals",
+        "3 new to Paramount+ movies to watch this weekend",
+        "13 Of The Least Reliable Hybrids You Can Buy In 2026",
+        "Senate advances short-term funding bill to avert shutdown – US politics live",
+        "WATCH LIVE: House passes farm bill, delaying SNAP cost-sharing mandate for states",
+        "LIVE UPDATES | Milwaukee Islamic Dawah Center shooting: 2 dead, 1 hurt",
+        "LIVE: Officials give update on deadly shooting at Milwaukee Islamic center",
+        "Live updates: Scott lifts objection to government funding bill after Trump weighs in",
+        "Tyson Fury vs Anthony Joshua LIVE: WBA Heavyweight boxing title fight",
+        "Australia cyber-attacks live: Taylor accuses government of failing to protect the country – latest news",
+        "Trump and Putin discuss Ukraine ceasefire – live",
+    ],
+)
+def test_viewing_guides_and_live_pages_are_noise(title: str) -> None:
+    assert block_reason(story(title, "https://example.com/2026/12/11/x")) == "noise"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Alleged Milwaukee Islamic center shooter livestreamed attack, sources say",  # a verb in a real story
+        "Live Results: Louisiana runoff election for U.S. House seats",
+        "Putin appears to forget Russian national anthem on live television",
+        "Digital passport applications go live ahead of schedule",
+        "Rep Haley Stevens declares, 'Long live capital markets,' calls book deal a 'slap in the face'",
+        "After Using Apple's Live Translation Extensively, Here's What I Think Needs To Change",
+        "How to watch for the signs of burnout this winter",  # "how to watch" with no viewing words
+        "How to watch your portfolio in 2027",
+        "13 Of The Least Reliable Hybrids Were Recalled This Year",  # a news list, not shopping
+        "Netflix shows new to the service are lifting its stock",
+        "How the Fed will live with a weaker dollar",
+        "Gunman livestream of attack leaves viewers free to watch for hours, platform admits",
+        "Meta bans livestream feature; users can watch replays instead",
+        "Hospice workers - what it means to live",
+        "Where we live: the towns losing residents",
+        "Gaza: how families live: a report",
+        "Mayor outlines plan to keep teachers - and where they live",
+    ],
+)
+def test_real_stories_with_live_or_watch_words_pass(title: str) -> None:
+    assert block_reason(story(title, "https://example.com/2026/12/11/x")) is None
