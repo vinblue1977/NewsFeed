@@ -38,7 +38,7 @@ _DERIVED = ("cluster", "full", "img", "imgAt", "imgFlat", "nopic")  # worked out
 WORKERS = 8
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})  # a busy or rate-limiting server: worth one more try
 RETRY_PAUSE_SECONDS = (1.0, 3.0)  # random, so the retried searches do not all land together again
-RUN_BUDGET_SECONDS = 40  # whole run; the Lambda timeout is 60 s and the feed must still be written
+RUN_BUDGET_SECONDS = 40  # whole run; the Lambda timeout is 90 s and the feed must still be written
 
 
 PUBLISHER_LIMIT = re.compile(r"(?<![-\w])(?:site|inurl|source):")  # not a negated "-site:" or a word such as "website:"
