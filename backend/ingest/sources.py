@@ -301,6 +301,18 @@ SOURCES: tuple[Source, ...] = (
         metered=True,
         only_matching=SOUTH_CINEMA,
     ),
+    _s(
+        "ie-malayalam",
+        "The Indian Express",
+        "https://indianexpress.com/section/entertainment/malayalam/feed/",
+        "entertainment",
+        "south",
+    ),
+    # Pinkvilla covers Bollywood and the South in one feed: its South stories are filed first (a story listed twice is kept once,
+    # under the first), the rest are Bollywood
+    _s("pinkvilla-south", "Pinkvilla", "https://www.pinkvilla.com/rss.xml", "entertainment", "south", only_matching=SOUTH_CINEMA),
+    _s("pinkvilla", "Pinkvilla", "https://www.pinkvilla.com/rss.xml", "entertainment", "bollywood"),
+    _s("koimoi", "Koimoi", "https://www.koimoi.com/feed/", "entertainment", "bollywood"),
     _s("variety", "Variety", "https://variety.com/feed/", "entertainment", "hollywood", metered=True),
     _s("thr", "The Hollywood Reporter", "https://www.hollywoodreporter.com/feed/", "entertainment", "hollywood", metered=True),
     _s("deadline", "Deadline", "https://deadline.com/feed/", "entertainment", "hollywood"),

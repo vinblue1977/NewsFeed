@@ -190,6 +190,19 @@ VIDEO_PATH = re.compile(r"/videos?/", re.IGNORECASE)
 _PROMO_SITES = frozenset({"cnbc.com", "tomsguide.com", "nbcnews.com", "cnn.com"})
 
 
+NON_LATIN_SHARE = (
+    0.15  # of a headline's letters: past this it is in another script (Tamil, Hindi...), even with English names in it
+)
+
+
+def _not_english(title: str) -> bool:
+    """Whether a headline is mostly in a non-Latin script. The app is English-only, and Indian outlets' South and Hindi feeds
+    sometimes carry local-language headlines. Latin letters with accents (up to U+024F) still count as Latin."""
+    letters = [c for c in title if c.isalpha()]
+    foreign = sum(ord(c) > 0x24F and not 0x1E00 <= ord(c) <= 0x1EFF for c in letters)  # 1E00-1EFF: Latin (Vietnamese, Welsh)
+    return bool(letters) and foreign / len(letters) > NON_LATIN_SHARE
+
+
 def low_value_reason(item: dict[str, Any], domains: list[str], path: str) -> str | None:
     """'promo' for shopping, deal and stock-club posts, 'noise' for other non-stories (a bare video among them), or None."""
     title = item.get("title", "")
@@ -208,6 +221,8 @@ def low_value_reason(item: dict[str, Any], domains: list[str], path: str) -> str
         for site, pattern in NOISE_PATHS:
             if host_matches(domain, {site}) and pattern.search(path):
                 return "promo" if site in _PROMO_SITES else "noise"
+    if _not_english(title):
+        return "noise"
     if GUIDE_TITLE.search(title) or LIVE_TITLE.search(title) or LIVE_CAPS_TITLE.search(title):
         return "noise"
     if NOISE_TITLE.search(title) or _out_of_season(item) or (VIDEO_PATH.search(path) and not item.get("summary")):

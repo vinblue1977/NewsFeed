@@ -322,3 +322,31 @@ def test_tomsguide_lifestyle_sections_are_blocked_as_noise(path: str) -> None:
 )
 def test_tomsguide_tech_sections_are_kept(path: str) -> None:
     assert block_reason(story("A headline", "https://www.tomsguide.com" + path)) is None
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "சதுரங்க வேட்டை ஸ்டைலில் மீண்டும் ஒரு சம்பவம்",
+        "‘వారణాసి’ విషయంలో ఆ రెండు ఇంకా పెండింగ్ ఉన్నాయా",
+        "मुख्यमंत्री ने किया ऐलान",
+        "Pushpa 2 की कमाई: box office पर धमाल, रिकॉर्ड तोड़ कमाई",
+        "Vikram Vedha 2: Hrithik Roshan का नया लुक",
+    ],
+)
+def test_headlines_in_other_scripts_are_blocked(title: str) -> None:
+    assert block_reason(story(title)) == "noise"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Prabhas starrer Spirit to wrap by March",
+        "Café de Flore director Jean-Marc Vallée remembered",
+        "Pokémon Go creator unveils a world model",
+        "2026 box office: 100 crore club, 5 films",
+        "Tiếng Việt in the news: Hà Nội welcomes visitors",
+    ],
+)
+def test_english_headlines_with_accents_or_digits_are_kept(title: str) -> None:
+    assert block_reason(story(title)) is None
