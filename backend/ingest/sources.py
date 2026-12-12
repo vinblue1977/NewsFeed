@@ -320,6 +320,20 @@ SOURCES: tuple[Source, ...] = (
     _s("tomshw", "Tom's Hardware", "https://www.tomshardware.com/feeds.xml", "tech"),
     _s("register", "The Register", "https://www.theregister.com/headlines.atom", "tech"),
     _s("bbc-tech", "BBC News", "https://feeds.bbci.co.uk/news/technology/rss.xml", "tech"),
+    # Artificial intelligence, in the Technology tile too (a story an outlet's main feed also carries is kept once)
+    _s("techcrunch-ai", "TechCrunch", "https://techcrunch.com/category/artificial-intelligence/feed/", "tech"),
+    _s("verge-ai", "The Verge", "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", "tech"),
+    _s("ars-ai", "Ars Technica", "https://arstechnica.com/ai/feed/", "tech"),
+    _s(
+        "mit-tr-ai",
+        "MIT Technology Review",
+        "https://www.technologyreview.com/topic/artificial-intelligence/feed",
+        "tech",
+        metered=True,
+    ),
+    _s("wired-ai", "Wired", "https://www.wired.com/feed/tag/ai/latest/rss", "tech", metered=True),
+    _s("decoder", "The Decoder", "https://the-decoder.com/feed/", "tech"),
+    _s("deepmind", "Google DeepMind", "https://deepmind.google/blog/rss.xml", "tech"),
     # Linux, in the Technology tile too
     _s("phoronix", "Phoronix", "https://www.phoronix.com/rss.php", "tech", "gadgets"),
     _s("omgubuntu", "OMG! Ubuntu", "https://www.omgubuntu.co.uk/feed", "tech", "gadgets"),
