@@ -36,3 +36,9 @@ def test_economic_times_keeps_its_business_sections() -> None:
         "/small-biz/startups/x/articleshow/14.cms",
     ):
         assert not _skipped(ET + path), path
+
+
+def test_pinkvilla_south_stories_are_filed_before_the_bollywood_copy_of_the_feed() -> None:
+    order = [s.id for s in SOURCES]
+    south, rest = order.index("pinkvilla-south"), order.index("pinkvilla")
+    assert south < rest  # a story listed twice is kept once, under the first source
