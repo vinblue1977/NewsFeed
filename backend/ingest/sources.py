@@ -334,6 +334,10 @@ SOURCES: tuple[Source, ...] = (
     _s("wired-ai", "Wired", "https://www.wired.com/feed/tag/ai/latest/rss", "tech", metered=True),
     _s("decoder", "The Decoder", "https://the-decoder.com/feed/", "tech"),
     _s("deepmind", "Google DeepMind", "https://deepmind.google/blog/rss.xml", "tech"),
+    _s("zdnet-ai", "ZDNet", "https://www.zdnet.com/topic/artificial-intelligence/rss.xml", "tech"),
+    _s("marktechpost", "MarkTechPost", "https://www.marktechpost.com/feed/", "tech"),
+    _s("latent-space", "Latent Space", "https://www.latent.space/feed", "tech", metered=True),
+    _s("interconnects", "Interconnects", "https://www.interconnects.ai/feed", "tech", metered=True),
     # Linux, in the Technology tile too
     _s("phoronix", "Phoronix", "https://www.phoronix.com/rss.php", "tech", "gadgets"),
     _s("omgubuntu", "OMG! Ubuntu", "https://www.omgubuntu.co.uk/feed", "tech", "gadgets"),

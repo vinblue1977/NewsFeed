@@ -1,11 +1,15 @@
 import type { Cluster, Feed, Item, SourceStatus, Topic } from './types';
 
-export const TOPICS: { id: Topic | 'all'; label: string }[] = [
+/** What the home chips filter by: a topic, everything (`all`), or the AI view, which is the Technology stories about AI. */
+export type HomeView = Topic | 'all' | 'ai';
+
+export const TOPICS: { id: HomeView; label: string }[] = [
   { id: 'all', label: 'For you' },
   { id: 'us', label: 'US' },
   { id: 'world', label: 'World' },
   { id: 'india', label: 'India' },
   { id: 'tech', label: 'Technology' },
+  { id: 'ai', label: 'AI' },
   { id: 'business', label: 'Business' },
 ];
 
@@ -128,11 +132,24 @@ function outletsOf(lead: Item, members: Item[]): string[] {
   return [...new Set([lead.source, ...members.map((m) => m.source)])];
 }
 
+const AI_CASED = /\b(?:AI|A\.I\.|LLMs?|GPT-?\d[\w.]*|xAI|AGI|Claude|Gemini|Grok|Copilot|Perplexity)\b/;  // case matters: "AI" and "Claude" are names, "ai" and "llama" are not
+const AI_WORDS = /\b(?:artificial intelligence|machine learning|deep learning|neural net(?:work)?s?|generative|agentic|chatbots?|chatgpt|openai|anthropic|deepmind|nano banana|hugging ?face)\b/i;
+
+/** Whether a headline is about AI: it names AI or a well-known model, lab or product. A headline test only, so a summary that
+ * mentions "model" in passing does not count. */
+export function isAi(item: Item): boolean {
+  return AI_CASED.test(item.title) || AI_WORDS.test(item.title);
+}
+
 /** One story per cluster, newest first. The cluster's lead item stands for it; if the lead is missing, the newest member in
  * this topic does. A news tab (not `all`, not local or sports) lists only the clusters that belong to its topic, so a story is
  * in one tab only. Unclustered items stand alone.
  * `all` is every topic except the tab-only ones (local, sports, entertainment, science), which only their own topic returns. */
-export function stories(feed: Feed, topic: Topic | 'all'): Story[] {
+export function stories(feed: Feed, topic: HomeView): Story[] {
+  if (topic === 'ai') {  // a story counts when any of its headlines is about AI, not only the lead's, which changes as sources rotate
+    const aiClusters = new Set(feed.items.filter((i) => i.topic === 'tech' && i.cluster && isAi(i)).map((i) => i.cluster));
+    return stories(feed, 'tech').filter((s) => isAi(s.item) || (s.cluster !== undefined && aiClusters.has(s.cluster.id)));
+  }
   const wanted = (i: Item) => (topic === 'all' ? !TAB_ONLY_TOPICS.has(i.topic) : i.topic === topic);
   const members = new Map<string, Item[]>();
   const loose: Item[] = [];

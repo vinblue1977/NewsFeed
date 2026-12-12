@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, leadOf, leadPicture, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat, outletsLine } from './feed';
+import { isAi, CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, leadOf, leadPicture, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat, outletsLine } from './feed';
 import type { Feed, Item } from './types';
 import type { Story } from './feed';
 
@@ -781,5 +781,43 @@ describe('timeBuckets', () => {
   });
   it('counts a future-dated story as the last hour', () => {
     expect(timeBuckets([at('a', -30)], NOW)[0]?.label).toBe('Last hour');
+  });
+});
+
+
+describe('AI view', () => {
+  const item = (id: string, title: string, topic: Item['topic'] = 'tech'): Item => ({ id, title, url: 'https://x.test/' + id, summary: '', published: '2026-11-16T10:00:00Z', source: 's', topic });
+
+  it('is a chip after Technology', () => {
+    const ids = TOPICS.map((t) => t.id);
+    expect(ids[ids.indexOf('tech') + 1]).toBe('ai');
+    expect(topicLabel('ai')).toBe('AI');
+  });
+
+  it('recognises headlines about AI by name, not by loose words', () => {
+    for (const t of ['OpenAI reportedly sees major revenue slowdown', 'Gemini Notebook upgrade promises 93% fewer hallucinations', 'How AI is changing search',
+      'A.I. chatbots at work', 'GPT-6.3 now understands video', 'New LLMs beat benchmarks', 'Anthropic interviewed 490,000 people', 'Nano Banana 3 brings control to images']) {
+      expect(isAi(item('x', t)), t).toBe(true);
+    }
+    for (const t of ['Mainline kernel 7.4-rc6 released', 'Said it would wait', 'Hawaii volcano erupts', 'Llama sightings spike at a petting zoo', 'Mistral winds hit the coast', 'Sora Electronics launches a TV', 'The model year 2027 Civic review', 'Apple explains the new Custom EQ']) {
+      expect(isAi(item('x', t)), t).toBe(false);
+    }
+  });
+
+  it('lists only the Technology stories about AI, newest first', () => {
+    const feed: Feed = {
+      generated: '2026-11-16T11:00:00Z',
+      items: [item('a', 'OpenAI ships a new model'), item('b', 'A new phone camera'), item('c', 'AI in the business section', 'business'), item('d', 'Claude gets memory')],
+      clusters: [],
+    };
+    expect(stories(feed, 'ai').map((s) => s.item.id).sort()).toEqual(['a', 'd']);
+    expect(stories(feed, 'tech').map((s) => s.item.id).sort()).toEqual(['a', 'b', 'd']);  // Technology itself is unchanged
+  });
+
+  it('counts a story when a member headline is about AI, though the lead is not', () => {
+    const lead = { ...item('l', 'Google unveils new Pixel feature'), cluster: 'c1' };
+    const member = { ...item('m', 'Gemini powers the new Pixel feature'), cluster: 'c1' };
+    const feed: Feed = { generated: '2026-11-16T11:00:00Z', items: [lead, member], clusters: [{ id: 'c1', title: lead.title, topic: 'tech', lead: 'l', published: lead.published, sources: 2, items: ['l', 'm'] }] };
+    expect(stories(feed, 'ai').map((s) => s.item.id)).toEqual(['l']);
   });
 });

@@ -13,7 +13,7 @@ import { externalAttrs, isStandalone, linkAttrs } from './links';
 import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, leadPicture, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, timeAgo, TOPICS, topicLabel, topStory } from './feed';
 import { dayKey, loadRead, markRead } from './briefing';
 import { dividerAt, dividerLabel, loadLastVisit, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
-import type { Route, Section, Story } from './feed';
+import type { HomeView, Route, Section, Story } from './feed';
 import { activePreMarket, dayRange, earningDate, earningDay, EARNINGS_DAYS, type Earning, type Earnings, earningTime, epsLabel, etClock, formatMove, historyChange, isCurrent as marketsCurrent, isMarketNews, marketPhase, earningsToday, preMarketLabel, type PreMarket, signedPercent, stripMoves, type Markets, priceLabel, type Quote, sparkline, upcoming, watchTerms } from './markets';
 import { FAILED, pullMessage, UPDATED, usePullToRefresh } from './pull';
 import { CHECKING, declinedMessage, FETCH_FAILED, fetchedMessage, newStoryCount, NOTE_MS, waitForNewer } from './fetchflow';
@@ -21,7 +21,7 @@ import { httpsOrigin, PUSH_NOTES, PUSH_SUMMARY, PUSH_TOPICS, pushState, registra
 import { disable as disablePush, enable as enablePush, readEnv } from './pushClient';
 import { MAX_MUTED, MAX_MUTED_CHARS, MIN_MUTED_CHARS, withMutedWord, withoutMuted } from './mute';
 import { loadSettings, MAX_TEAM_CHARS, MAX_TEAMS, saveSettings, type Settings, shownCount, sourceNames, toggled, WATCH_KEY, withoutSources, withTeam } from './settings';
-import type { Feed, Item, Topic } from './types';
+import type { Feed, Item } from './types';
 import { teamSchedules, type Schedule, type TeamSchedule } from './schedule';
 import { cricketUpcoming, type CricketMatch, type Game, hasScores, type LiveCard, type Match, type ScoreView, scoresFor, type Scores, teamCards, teamMatcher, teamSuggestions } from './scores';
 import { warmPictures } from './pictures';
@@ -1368,7 +1368,7 @@ function Source({ name, when, extra }: { name: string; when: string; extra?: str
 
 export function App() {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
-  const [topic, setTopic] = useState<Topic | 'all'>('all');
+  const [topic, setTopic] = useState<HomeView>('all');
   const [shown, setShown] = useState(PAGE);
   const [subShown, setSubShown] = useState(PAGE);  // rows shown in a Browse sub-topic list
   const [sportsShown, setSportsShown] = useState(PAGE);
