@@ -466,3 +466,22 @@ def test_a_tab_only_lead_keeps_its_topic_and_tab_only_members_do_not_vote() -> N
         mk("c", "Tanker slams into river cruise ship in New Orleans", "AP", T.format("10"), topic="local"),
     ]
     assert cluster_items(national)[0]["topic"] == "us"
+
+
+def test_a_headline_that_twins_a_lone_headline_and_a_story_fuses_them() -> None:
+    # Court-ruling pattern: one outlet's headline stayed alone because the first two of its kind arrived before it; a later
+    # headline is a near-twin of it and of the story's members. A cluster of one cannot have two twinned members.
+    assert stories(
+        "quorra velmex tarnish brolly zinfan plinth",
+        "quorra velmex tarnish mondial yeoman sconce",
+        "quorra velmex tarnish brolly zinfan garotte",
+        "quorra velmex tarnish brolly zinfan plinth garotte mondial yeoman sconce",
+    ) == [["t0", "t1", "t2", "t3"]]
+
+
+def test_a_headline_that_twins_two_lone_headlines_does_not_fuse_them() -> None:
+    assert stories(
+        "quorra velmex tarnish brolly zinfan plinth",
+        "quorra velmex tarnish mondial yeoman sconce",
+        "quorra velmex tarnish brolly zinfan plinth mondial yeoman sconce",
+    ) == [["t0", "t2"], ["t1"]]

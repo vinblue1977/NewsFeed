@@ -51,7 +51,8 @@ W_EVIDENCE = 5  # with this many shared words (a rare number counts twice), or o
 W_RARE_NUMBER = 0.8  # a number this rare in the feed (a count, a score) is as good as two shared words
 W_WINDOW = timedelta(hours=12)  # the second chance only applies to headlines published this close together
 SUPPORT = 2  # members of a cluster that must match an item before a second-chance match lets it join
-FUSE_TWINS = 2  # members of each cluster the item must be a near-twin of, so one headline alone cannot join two stories
+FUSE_TWINS = 2  # members of each cluster the item must be a near-twin of (a cluster of one: that one), so one headline
+# alone cannot join two stories of two or more
 FUSE_SCORE = 0.6  # a headline this close to a member of each of two clusters means they are one story: fuse them
 
 _STOPWORDS = frozenset(
@@ -193,6 +194,7 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
         overlap = Counter(c for word in toks[n] for c in index[word])
         scores: dict[int, float] = {}
         twins: dict[int, int] = {}  # cluster -> members this item is a near-twin of
+        needed: dict[int, int] = {}  # cluster -> twins it takes to fuse it
         for c, count in overlap.items():
             if count < MIN_SHARED:
                 continue  # cheap necessary condition first
@@ -205,6 +207,7 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
             ]
             score = max(member_scores, default=0.0)
             twins[c] = sum(s >= FUSE_SCORE for s in member_scores)
+            needed[c] = min(FUSE_TWINS, len(member_scores))  # a cluster of one (in the window) can have only one twin
             if score < JACCARD and sum(s > 0 for s in member_scores) < min(SUPPORT, len(member_scores)):
                 continue  # a second-chance match alone is not enough to join a story of two or more: two members must agree
             # Unless it is a near-twin of a member, the item must also share words with the cluster's first item.
@@ -215,8 +218,13 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
         if scores:
             best = max(scores, key=lambda c: (scores[c], -c))
             # A near-twin of a member in each of two clusters: they were split only by the order the items arrived in.
-            fuse = not videos[n] and twins[best] >= FUSE_TWINS
-            for other in sorted(c for c, score in scores.items() if fuse and c != best and twins[c] >= FUSE_TWINS):
+            fuse = not videos[n] and twins[best] >= needed[best]
+            # Two lone headlines are never fused by one more: the bridge would join stories that never matched each other.
+            for other in sorted(
+                c
+                for c, score in scores.items()
+                if fuse and c != best and twins[c] >= needed[c] and max(needed[best], needed[c]) > 1
+            ):
                 for m in members[other]:
                     for word in toks[m]:
                         index[word].discard(other)
