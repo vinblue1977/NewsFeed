@@ -1,4 +1,4 @@
-"""Market quotes for data/markets.json: the index strip plus an optional watchlist, from Yahoo Finance's chart endpoint.
+"""Market quotes for the private watchlist file: the index strip plus an optional watchlist, from Yahoo Finance's chart endpoint.
 
 The endpoint is unofficial and has no terms or SLA, so everything here fails soft: a symbol that cannot be read is reported
 with `ok: false` and never sinks the others. Only when fewer than half of the symbols could be read does the build raise, so the

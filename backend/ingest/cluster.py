@@ -31,6 +31,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ingest.filters import VIDEO_PATH
+from ingest.onscreen import TAB_ONLY
 
 WINDOW = timedelta(hours=36)
 MIN_SHARED = 3  # distinctive words two headlines must share
@@ -256,7 +257,7 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
             {
                 "id": cid,
                 "title": lead["title"],
-                "topic": lead["topic"],
+                "topic": _majority_topic(group, lead),
                 "lead": lead["id"],
                 "published": max(i["published"] for i in group),
                 "sources": len({i["source"] for i in group}),
@@ -264,3 +265,16 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
             }
         )
     return sorted(clusters, key=lambda c: c["published"], reverse=True)
+
+
+def _majority_topic(group: list[dict], lead: dict) -> str:
+    """The topic most items carry, so a lone outlier lead does not mislabel the story. A lead in a tab-only topic (local,
+    sports...) keeps it, and tab-only members do not vote: the story must stay in its tab. A tie goes to the lead's topic,
+    else to the alphabetically first."""
+    if lead["topic"] in TAB_ONLY:
+        return lead["topic"]
+    counts = Counter(t for i in group if (t := i.get("topic")) and t not in TAB_ONLY)
+    if not counts:
+        return lead["topic"]
+    top = max(counts.values())
+    return lead["topic"] if counts[lead["topic"]] == top else min(t for t, n in counts.items() if n == top)
