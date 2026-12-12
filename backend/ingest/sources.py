@@ -122,6 +122,10 @@ NOT_WORLD_TITLE = (
 )
 
 
+# The Economic Times top-stories feed mixes in general news (India, politics, international, sports, defence...), which the India
+# and World sources already cover. Only its business sections stay (an allow-list: an unseen section is dropped, not shown).
+ET_NOT_BUSINESS_PATH = r"^(?!/(?:news/(?:economy|company|finance)|markets|industry|wealth|small-biz|tech|jobs|mf|budget[\w-]*)/)"
+
 # Words that mark a South Indian film story: the industries and languages, the big studios and the best-known stars and
 # directors. The Hindu's movie feed mixes Hindi, Hollywood and South news, so it is narrowed to what matches. Rough by
 # design: a South story that names none of these is missed, which beats showing Bond news under South Cinema.
@@ -347,7 +351,13 @@ SOURCES: tuple[Source, ...] = (
     _s("cnbc-finance", "CNBC", "https://www.cnbc.com/id/10000664/device/rss/rss.html", "business", "markets"),
     _s("cnbc-investing", "CNBC", "https://www.cnbc.com/id/15839069/device/rss/rss.html", "business", "markets"),
     _s("cnbc", "CNBC", "https://www.cnbc.com/id/100003114/device/rss/rss.html", "business"),
-    _s("et", "Economic Times", "https://economictimes.indiatimes.com/rssfeedstopstories.cms", "business"),
+    _s(
+        "et",
+        "Economic Times",
+        "https://economictimes.indiatimes.com/rssfeedstopstories.cms",
+        "business",
+        skip_path=ET_NOT_BUSINESS_PATH,
+    ),
     _s("bbc-business", "BBC News", "https://feeds.bbci.co.uk/news/business/rss.xml", "business"),
     _s("guardian-business", "The Guardian", "https://www.theguardian.com/uk/business/rss", "business"),
 )
