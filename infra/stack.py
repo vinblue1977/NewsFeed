@@ -210,6 +210,9 @@ class NewsStack(Stack):
         fn.add_to_role_policy(  # reads back last run's feed so story clusters keep their ids: one object, one action
             iam.PolicyStatement(actions=["s3:GetObject"], resources=[data_bucket.arn_for_objects(f"{DATA_PREFIX}/feed.json")])
         )
+        fn.add_to_role_policy(  # reads back the pictures it put, to tell a flat screenshot from a photo (images.is_flat)
+            iam.PolicyStatement(actions=["s3:GetObject"], resources=[data_bucket.arn_for_objects(f"{DATA_PREFIX}/img/*")])
+        )
         fn.add_to_role_policy(  # last run's private earnings file (named from a secret: only the prefix is known)
             iam.PolicyStatement(actions=["s3:GetObject"], resources=[data_bucket.arn_for_objects(f"{DATA_PREFIX}/earn-*")])
         )
@@ -361,8 +364,8 @@ class NewsStack(Stack):
                     "AwsSolutions-IAM5",
                     "Write access is limited to the data/ prefix of one bucket; reads of the private earnings, push-state and "
                     "quotes files are limited to data/earn-*, data/push-* and data/watch-* (names are hashes of a secret, "
-                    "unknown at deploy time)",
-                    [RegexAppliesTo(regex=r"/^Resource::.*/data/(earn-|push-|watch-)?\*$/g")],
+                    "unknown at deploy time); reads of the public story pictures it put are limited to data/img/*",
+                    [RegexAppliesTo(regex=r"/^Resource::.*/data/(img/|earn-|push-|watch-)?\*$/g")],
                 ),
             ],
             apply_to_children=True,

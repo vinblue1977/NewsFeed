@@ -184,6 +184,8 @@ button.wx-top:focus-visible { outline: 2px solid currentColor; outline-offset: 4
 /* Pictures and topic sections */
 .pic { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; background: var(--chip); }
 .thumb { width: 84px; height: 84px; flex: none; object-fit: cover; border-radius: 10px; background: var(--chip); }
+/* The app is dark: a bright picture (a screenshot, a white-background product shot) is a glare next to it. A touch less light, and a hairline edge so a white picture still reads as a picture. */
+img.pic, img.thumb { filter: brightness(.92); border: 1px solid rgb(255 255 255 / .1); }
 .thumb.ph { display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 700; color: #fff; user-select: none; }
 .row.has-img { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
 .row.has-img .t { flex: 1; min-width: 0; }

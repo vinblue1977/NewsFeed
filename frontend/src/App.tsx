@@ -10,7 +10,7 @@ import { teamTheme, THEME_VARS, themeVars } from './theme';
 import { followGroups, followLabel, keywordKey, MAX_FOLLOWS, parseFollow, toggleFollow, topicKey } from './follow';
 import { needAttention, sourceHealth } from './health';
 import { externalAttrs, isStandalone, linkAttrs } from './links';
-import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, timeAgo, TOPICS, topicLabel, topStory } from './feed';
+import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, leadPicture, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, timeAgo, TOPICS, topicLabel, topStory } from './feed';
 import { dayKey, loadRead, markRead } from './briefing';
 import { dividerAt, dividerLabel, loadLastVisit, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
 import type { Route, Section, Story } from './feed';
@@ -121,7 +121,7 @@ function WeatherStrip({ weather, stale, now }: { weather: Weather; stale: boolea
 function Pic({ item, class: cls, onFail }: { item: Item; class: string; onFail?: () => void }) {
   const src = imageSrc(item);
   const [failed, setFailed] = useState<string | undefined>();  // which picture failed, so a new story's picture still gets its chance
-  if (!src || failed === src) return null;
+  if (!src || failed === src || (cls === 'pic' && item.imgFlat === true)) return null;  // a flat picture is never a big card
   return <img class={cls} src={src} alt="" loading="lazy" decoding="async" onError={() => { setFailed(src); onFail?.(); }} />;
 }
 
@@ -651,7 +651,7 @@ function SportsScreen({ feed, scores, schedule, scheduleCollapsed, onToggleSched
   const pick = (next: string | undefined) => { onPick(); location.hash = next ? `#/sports/${next}` : '#/sports'; };
   const sportGroups = useMemo(() => sportSections(all), [all]);
   const page = list.slice(0, shown);
-  const lead = page.find((s) => imageSrc(s.item) !== undefined);  // the first story with a picture opens the list as a big card
+  const lead = page.find((s) => leadPicture(s.item));  // the first story with a picture opens the list as a big card
   const rest = lead ? page.filter((s) => s !== lead) : page;
   return (
     <div class="wrap">
@@ -703,7 +703,7 @@ function FilmsScreen({ feed, loaded, failed, now, sub, shown, onMore, onPick, on
   const groups = useMemo(() => subs.flatMap((id) => sportSections(all.filter((s) => s.item.subtopic === id))), [all, subs]);  // one section per sub-topic, in the tab's order
   const pick = (next: string | undefined) => { onPick(); location.hash = next ? `#/films/${next}` : '#/films'; };
   const page = list.slice(0, shown);
-  const lead = page.find((s) => imageSrc(s.item) !== undefined);
+  const lead = page.find((s) => leadPicture(s.item));
   const rest = lead ? page.filter((s) => s !== lead) : page;
   return (
     <div class="wrap">

@@ -241,10 +241,12 @@ def test_ingest_can_read_back_only_the_feed_the_watchlist_and_the_private_files(
         for r in (stmt["Resource"] if isinstance(stmt["Resource"], list) else [stmt["Resource"]])
     )
     # bucket ARN + exact keys; the wildcards are the private earnings, push-state and quotes files, whose names are hashes of a
-    # secret unknown at deploy time. onthisday.json must be here: without it every run was denied and the file never rebuilt.
+    # secret unknown at deploy time, and the public story pictures (img/*, read back to classify them). onthisday.json must be
+    # here: without it every run was denied and the file never rebuilt.
     assert keys == [
         "/data/earn-*",
         "/data/feed.json",
+        "/data/img/*",
         "/data/kernel.json",
         "/data/onthisday.json",
         "/data/push-*",

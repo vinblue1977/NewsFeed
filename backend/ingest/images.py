@@ -4,6 +4,7 @@ The app never loads an image from a publisher (its CSP allows only its own origi
 Everything here treats the feed's image URL, and what it points at, as untrusted."""
 
 import http.client
+import io
 import ipaddress
 import logging
 import re
@@ -11,6 +12,7 @@ import socket
 import struct
 import time
 import urllib.request
+from collections import Counter
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import UTC, datetime
@@ -25,6 +27,11 @@ DEADLINE_SECONDS = 8  # per image, the socket timeout alone resets on every byte
 MAX_BYTES = 300_000  # bigger pictures are skipped: they cost phone data, and a phone screen needs far less
 MIN_BYTES = 1_000  # smaller is a tracking pixel or an icon, not a story picture
 ICON_MAX_SIDE = 256  # a square picture this small, named by a story page, is an icon (see is_icon)
+FLAT_SHARE = 0.5  # a picture is "flat" when one near-white colour fills at least this share of it (see is_flat)
+MAX_DECODE_PIXELS = 4_000_000  # a picture with more pixels is never decoded: a small file can hold a huge image
+MAX_FLAT_CHECKS = 25  # stored pictures read back from the bucket and classified in one run, at most (the backfill)
+FLAT_BUDGET_SECONDS = 4  # all those reads together
+CARD_RGBA = (26, 28, 31, 255)  # --chip in styles.css: what shows through a transparent picture, which is judged over it
 MAX_PER_RUN = 12  # new pictures fetched (and S3 PUTs) in one run, at most; only for stories on screen (onscreen.py)
 MAX_TRIES = 2  # a story whose picture failed this often is not tried again (it would hold up newer stories every run)
 RUN_BUDGET_SECONDS = 12  # all downloads of one run together
@@ -38,6 +45,11 @@ EXPIRY_DAYS = 4  # the bucket deletes story pictures this many days after they w
 # the story is on screen, else it is shown without one. Never a link to a deleted picture.
 USE_SECONDS = (EXPIRY_DAYS - 0.5) * 86_400
 LEGACY_SECONDS = 2 * 86_400  # a picture listed without `imgAt` was put under the old 3-day expiry: trusted this long
+
+# image file name -> whether it is flat (see is_flat), for pictures this container has classified or was told about by the feed
+# written last time. A name appears once per picture: it is the item id plus the extension.
+_FLAT: dict[str, bool] = {}
+_FLAT_TRIES: dict[str, int] = {}  # image file name -> failed or timed-out reads; MAX_TRIES and it is left alone (no flag)
 
 # item id -> (file name, when stored) for pictures this Lambda container put in the bucket. The feed written last time is
 # the main record of stored pictures, but a story can drop out of one feed and come back in the next (a feed that
@@ -151,6 +163,39 @@ def is_icon(body: bytes) -> bool:
     return size is not None and max(size) <= ICON_MAX_SIDE and 0.9 <= size[0] / max(size[1], 1) <= 1.1
 
 
+def is_flat(body: bytes) -> bool:
+    """A flat picture: a logo, a screenshot or a product shot on white, where one near-white colour fills at least FLAT_SHARE of
+    it (a photo, even with a white wall in it, spreads over many colours), or an icon-sized square. The app does not open a
+    story with one as a big card: on its dark background it reads as an empty white box. Decodes a small copy of the picture
+    (Pillow, about 3 ms) and never raises: anything it cannot read, or that is too large to decode safely, is not flat."""
+    if is_icon(body):
+        return True
+    size = dimensions(body)
+    if size is None or size[0] * size[1] > MAX_DECODE_PIXELS:
+        return False
+    try:
+        from PIL import Image  # noqa: PLC0415  (imported on first use: only runs that classify pay for it)
+
+        with Image.open(io.BytesIO(body)) as picture:
+            picture.draft("RGB", (128, 128))  # a JPEG is decoded at a fraction of its size
+            transparent = picture.mode in ("RGBA", "LA", "PA") or "transparency" in picture.info
+            small = picture.convert("RGBA" if transparent else "RGB")
+        small.thumbnail((64, 64))
+        if transparent:  # judged as the user sees it: laid over the app's dark card, not over whatever the file hides
+            small = Image.alpha_composite(Image.new("RGBA", small.size, CARD_RGBA), small).convert("RGB")
+        data = small.tobytes()
+        counts = Counter(zip(data[0::3], data[1::3], data[2::3], strict=True))
+        pixels = len(data) // 3  # at least one: a decoded picture is never empty
+        # 5 bits per channel absorbs JPEG noise; the busiest bucket must be near-white (every channel 232 or more)
+        buckets = Counter()
+        for (r, g, b), n in counts.items():
+            buckets[(r >> 3, g >> 3, b >> 3)] += n
+        ((bucket, count),) = buckets.most_common(1)
+        return min(bucket) >= 29 and count / pixels >= FLAT_SHARE
+    except Exception:  # noqa: BLE001  (Pillow raises many kinds for a broken or hostile file: not flat, and the feed goes on)
+        return False
+
+
 # Picture CDNs that serve a smaller copy when the URL asks for one: (host, path pattern, replacement). Many feeds name a
 # 1600-2000 px original, well over the size cap; the copy is plenty for a phone. Each was checked against the live CDN.
 _DIMENSIONS = re.compile(r"/\d{3,4}x\d{3,4}/(?:logo/)?(?=[^/]+$)")
@@ -258,6 +303,18 @@ def known_images(items: Iterable[Any], now: float | None = None) -> dict[str, tu
     return out
 
 
+def known_flat(items: Iterable[Any]) -> dict[str, bool]:
+    """item id -> whether its picture is flat (`imgFlat`), from the feed written last time. Only a boolean next to a picture
+    named like our own is kept; a feed from before the flag, or any other value, gives nothing and the picture is classified
+    again (see attach_images)."""
+    out: dict[str, bool] = {}
+    for i in items:
+        if isinstance(i, dict) and isinstance(i.get("id"), str) and isinstance(i.get("imgFlat"), bool):
+            if isinstance(i.get("img"), str) and NAME.match(i["img"]) and i["img"].startswith(f"{i['id']}."):
+                out[i["id"]] = i["imgFlat"]
+    return out
+
+
 def known_misses(items: Iterable[Any]) -> dict[str, int]:
     """item id -> how often its picture has failed, from the feed written last time (`nopic`). Bad values are ignored."""
     out: dict[str, int] = {}
@@ -279,6 +336,7 @@ def attach_images(
     fetch_new: bool = True,
     misses: dict[str, int] | None = None,
     visible: Iterable[str] | None = None,
+    flat: dict[str, bool] | None = None,
 ) -> int:
     """Give each item its `img` file name and `imgAt` (when the picture was put): reuse last run's while it is younger
     than USE_SECONDS, or fetch and store new ones (an old picture is put again, which restarts its expiry).
@@ -286,7 +344,10 @@ def attach_images(
     fetched, in that order, at most MAX_PER_RUN; None means every item, in feed order. A story whose picture failed
     MAX_TRIES times (`misses`, counted on in the item's `nopic`) is not tried again, so it cannot hold up newer ones.
     `fetch_new=False` (the run is already late) only reuses what exists. Removes the private `_image` URL and `_nopic`
-    flag from every item. Fail-soft: a story without a picture is simply shown without one."""
+    flag from every item. Each picture also gets `imgFlat` (see is_flat): worked out as it is stored, taken from `flat` (the
+    last feed's flags, known_flat) for one stored earlier, and for a stored picture with no flag yet it is read back from the
+    bucket and classified, at most MAX_FLAT_CHECKS a run, the stories on screen first. Fail-soft: a story without a
+    picture is simply shown without one, and a picture not classified yet simply has no flag."""
     failed_before = misses or {}
     now = time.time()
     for item_id, (_name, at) in list(_STORED.items()):
@@ -298,6 +359,9 @@ def attach_images(
         if item_id not in merged or merged[item_id][1] < at:
             merged[item_id] = (name, at)
     known = {item_id: (name, at) for item_id, (name, at) in merged.items() if now - at < USE_SECONDS}
+    for item_id, is_it in (flat or {}).items():
+        if item_id in known:
+            _FLAT[known[item_id][0]] = is_it
     by_id = {i["id"]: i for i in items}
     order = [by_id[i] for i in dict.fromkeys(visible) if i in by_id] if visible is not None else items
     candidates = [i for i in order if i["id"] not in known and i.get("_image") and failed_before.get(i["id"], 0) < MAX_TRIES]
@@ -323,19 +387,24 @@ def attach_images(
             )
             new[item_id] = (name, now)
             _STORED[item_id] = (name, now)
+            _FLAT[name] = is_flat(body)
             stored += 1
         except Exception as exc:  # noqa: BLE001  (one bad picture must not cost the others or the feed)
             failed.add(item_id)
             logger.info("no picture for %s: %s", item_id, type(exc).__name__)
+    _classify_stored(s3, bucket, prefix, [(i["id"], known[i["id"]][0]) for i in order if i["id"] in known and i["id"] not in new])
     for item in items:
         item.pop("_image", None)
         item.pop("_page", None)
         looked = item.pop("_nopic", False)  # its page was read this run and named no usable picture
         item.pop("imgAt", None)
+        item.pop("imgFlat", None)
         picture = new.get(item["id"]) or known.get(item["id"])
         if picture:
             item["img"] = picture[0]
             item["imgAt"] = datetime.fromtimestamp(picture[1], UTC).isoformat(timespec="seconds")
+            if picture[0] in _FLAT:
+                item["imgFlat"] = _FLAT[picture[0]]
             continue
         tries = failed_before.get(item["id"], 0) + (looked or item["id"] in failed)
         if tries:
@@ -343,17 +412,54 @@ def attach_images(
     return stored
 
 
+def _classify_stored(s3: Any, bucket: str, prefix: str, wanted: list[tuple[str, str]]) -> None:
+    """Classify (is_flat) stored pictures that have no flag yet, reading each back from the bucket: at most MAX_FLAT_CHECKS,
+    in the order given (the stories on screen first), within FLAT_BUDGET_SECONDS. `wanted` is (item id, file name). A read that
+    fails or runs out of time counts as a try; after MAX_TRIES the picture is left alone (it gets no flag, which the app reads
+    as not flat, and is not recorded as such: a blip, or a policy not live yet, must not stick for the picture's life)."""
+    todo = [name for _id, name in wanted if name not in _FLAT and _FLAT_TRIES.get(name, 0) < MAX_TRIES][:MAX_FLAT_CHECKS]
+    if not todo:
+        return
+
+    def read(name: str) -> bool:
+        body = s3.get_object(Bucket=bucket, Key=f"{prefix}/{IMG_DIR}/{name}")["Body"].read(MAX_BYTES + 1)
+        return len(body) <= MAX_BYTES and is_flat(body)
+
+    pool = ThreadPoolExecutor(max_workers=WORKERS)
+    futures = {name: pool.submit(read, name) for name in todo}
+    wait(list(futures.values()), timeout=FLAT_BUDGET_SECONDS)
+    pool.shutdown(wait=False, cancel_futures=True)
+    for name, future in futures.items():
+        if future.cancelled():
+            continue  # never started (the budget ran out first): not its fault, so no try is spent
+        try:
+            if not future.done():
+                raise TimeoutError("read ran out of the run's budget")  # abandoned: counts as a try, so it cannot starve the rest
+            _FLAT[name] = future.result()
+        except Exception as exc:  # noqa: BLE001  (a picture that cannot be read back is not worth a failed run)
+            _FLAT_TRIES[name] = _FLAT_TRIES.get(name, 0) + 1
+            logger.info("could not classify %s: %s", name, type(exc).__name__)
+
+
 def share_cluster_pictures(items: list[dict[str, Any]], clusters: list[dict[str, Any]]) -> int:
     """A story covered by several sources is shown with its lead item: when the lead has no picture of its own, it takes
-    the newest one another item of the same story has. Nothing is downloaded or stored. Returns how many leads gained one."""
+    the newest one another item of the same story has; a lead whose own picture is flat takes a real photo from the story
+    when there is one (never a flat one in its place). Nothing is downloaded or stored. Returns how many leads gained one."""
     by_id = {i["id"]: i for i in items}
     shared = 0
     for cluster in clusters:
         lead = by_id.get(cluster.get("lead", ""))
-        if lead is None or lead.get("img"):
+        if lead is None or (lead.get("img") and lead.get("imgFlat") is not True):
             continue
         members = [by_id[m] for m in cluster.get("items", []) if m in by_id and by_id[m].get("img")]
+        if lead.get("img"):
+            members = [m for m in members if m.get("imgFlat") is not True]  # swap a flat picture only for a better one
         if members:
-            lead["img"] = max(members, key=lambda m: m.get("published", ""))["img"]
+            # the newest picture that is not flat: a real photo beats a newer logo; a flat one only when nothing else exists
+            usable = [m for m in members if m.get("imgFlat") is not True] or members
+            donor = max(usable, key=lambda m: m.get("published", ""))
+            lead["img"] = donor["img"]
+            if isinstance(donor.get("imgFlat"), bool):
+                lead["imgFlat"] = donor["imgFlat"]  # the flag belongs to the picture, which moved
             shared += 1
     return shared
