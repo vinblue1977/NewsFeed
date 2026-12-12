@@ -176,7 +176,7 @@ function Strip({ label, color, list, route, now, lead }: { label: string; color:
   return (
     <section class={lead ? 'tabstrip first' : 'tabstrip'} aria-label={label}>
       <div class="grp sech"><i style={{ background: color }} />{label}<a class="all" href={route}>See all {list.length} ›</a></div>
-      {list.slice(0, STRIP_ROWS).map((s) => <StoryRow key={s.item.id} s={s} now={now} />)}
+      {list.slice(0, STRIP_ROWS).map((s) => <StoryRow key={s.item.id} s={s} now={now} hideTopic />)}
     </section>
   );
 }
@@ -761,13 +761,13 @@ function LocalScreen({ feed, loaded, failed, weather, weatherStale, now, shown, 
       {recentShown.length > 0 && (
         <>
           <div class="grp">Last 24 hours</div>
-          {recentShown.map((s) => <StoryRow key={s.item.id} s={s} now={now} />)}
+          {recentShown.map((s) => <StoryRow key={s.item.id} s={s} now={now} hideTopic />)}
         </>
       )}
       {earlierShown.length > 0 && (
         <>
           <div class="grp">Earlier</div>
-          {earlierShown.map((s) => <StoryRow key={s.item.id} s={s} now={now} />)}
+          {earlierShown.map((s) => <StoryRow key={s.item.id} s={s} now={now} hideTopic />)}
         </>
       )}
       {recent.length + earlier.length > shown && <div class="more"><button type="button" class="btn g" onClick={onMore}>Show more</button></div>}
@@ -852,7 +852,7 @@ function MarketsScreen({ markets, earnings, hasKey, loaded, now, hidden, collaps
       {news.length > 0 && (
         <>
           <div class="grp">Market news</div>
-          {news.slice(0, newsShown).map((s) => <StoryRow key={s.item.id} s={s} now={now} />)}
+          {news.slice(0, newsShown).map((s) => <StoryRow key={s.item.id} s={s} now={now} hideTopic />)}
           <div class="btns">
             {news.length > newsShown && <button type="button" class="btn g" onClick={() => setNewsShown((n) => n + MARKET_NEWS_PAGE)}>Show more</button>}
             <button type="button" class="btn g" onClick={onAllBusiness}>All Business ›</button>
