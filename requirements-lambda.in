@@ -1,3 +1,5 @@
 # Python packages bundled into the ingest Lambda at deploy time (infra/bundle.py), and used by the tests. Hashed lockfile: `make lock`.
 # cryptography: Web Push encryption and VAPID signing (backend/ingest/webpush.py). Everything else the Lambda needs ships with the runtime.
 cryptography>=46
+# pillow: decodes a story picture once, at ingest, to tell a flat bright screenshot from a photo (backend/ingest/images.py is_flat).
+pillow>=12

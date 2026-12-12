@@ -17,7 +17,7 @@ from ingest.cluster import cluster_items
 from ingest.config import cached_local_feeds, cached_location, earnings_name, finnhub_key, merged_local_feeds, watch_name
 from ingest.earnings import build_earnings, is_due
 from ingest.espn_pictures import add_pictures
-from ingest.images import attach_images, known_images, known_misses, share_cluster_pictures
+from ingest.images import attach_images, known_flat, known_images, known_misses, share_cluster_pictures
 from ingest.kernel import build_kernel
 from ingest.markets import build_markets, fetch_quotes
 from ingest.onscreen import on_screen
@@ -391,12 +391,13 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
                 fetch_new=time.monotonic() - started < PICTURE_CUTOFF_SECONDS,  # a late run must still write the feed
                 misses=misses_before,
                 visible=on_screen(feed["items"], feed["clusters"]),  # the stories on screen, most important first
+                flat=known_flat(items_before),
             )
             share_cluster_pictures(feed["items"], feed["clusters"])
         except Exception:  # noqa: BLE001  (a feed without pictures beats no feed)
             logger.exception("pictures failed; writing the feed without them")
             for item in feed["items"]:
-                for key in ("_image", "_page", "_nopic", "img", "imgAt", "nopic"):
+                for key in ("_image", "_page", "_nopic", "img", "imgAt", "imgFlat", "nopic"):
                     item.pop(key, None)
         s3.put_object(
             Bucket=os.environ["DATA_BUCKET"],

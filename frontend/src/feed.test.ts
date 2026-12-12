@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, leadOf, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat, outletsLine } from './feed';
+import { CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, leadOf, leadPicture, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat, outletsLine } from './feed';
 import type { Feed, Item } from './types';
 import type { Story } from './feed';
 
@@ -730,6 +730,38 @@ describe('leadOf', () => {
   it('is undefined for an empty list or one with no pictures', () => {
     expect(leadOf([])).toBeUndefined();
     expect(leadOf([mk('a', 4)])).toBeUndefined();
+  });
+  const flat = (id: string, sources: number) => ({ ...mk(id, sources, pic), item: { ...mk(id, sources, pic).item, imgFlat: true } });
+  it('skips a flat picture (a logo or screenshot on white), even one more outlets cover, and falls back to the next', () => {
+    expect(leadOf([flat('a', 5), mk('b', 1, pic)])?.item.id).toBe('b');
+    expect(leadOf([flat('a', 5), mk('b', 1)])).toBeUndefined();  // no other picture: the list has no big card, the story stays in it
+  });
+});
+
+describe('leadPicture', () => {
+  const base: Item = { id: 'a', title: 'a', url: 'https://x.test', summary: '', published: '2026-11-16T10:00:00Z', source: 's', topic: 'tech', img: 'a1b2c3d4e5f60789.jpg' };
+  it('needs a picture that is not marked flat', () => {
+    expect(leadPicture(base)).toBe(true);
+    expect(leadPicture({ ...base, imgFlat: false })).toBe(true);
+    expect(leadPicture({ ...base, imgFlat: true })).toBe(false);
+    expect(leadPicture({ ...base, img: undefined })).toBe(false);
+    expect(leadPicture({ ...base, img: '../x.jpg' })).toBe(false);
+  });
+  it('treats anything but a real true as not flat, so an old or odd feed still works', () => {
+    expect(leadPicture({ ...base, imgFlat: 'yes' as unknown as boolean })).toBe(true);
+    expect(leadPicture({ ...base, imgFlat: 1 as unknown as boolean })).toBe(true);
+  });
+  it('survives parseFeed untouched', () => {
+    const feed = parseFeed({ generated: '2026-11-16T10:00:00Z', clusters: [], items: [{ ...base, imgFlat: true }, base] });
+    expect(feed?.items.map((i) => i.imgFlat)).toEqual([true, undefined]);
+  });
+});
+
+describe('a section lead', () => {
+  const mk = (id: string, img?: string, imgFlat?: boolean) => ({ item: { id, title: id, url: 'https://x.test', summary: '', published: '2026-11-15T10:00:00Z', source: 's', topic: 'sports' as const, subtopic: 'nfl', img, imgFlat }, cluster: undefined, sources: 1 });
+  it('is not a story whose only picture is flat', () => {
+    const got = sportSections([mk('flat', '0123456789abcdef.jpg', true), mk('photo', 'fedcba9876543210.jpg')]);
+    expect(got[0]?.lead.item.id).toBe('photo');
   });
 });
 

@@ -83,6 +83,12 @@ function validCluster(v: unknown): v is Cluster {
   return !!c && isText(c.id) && isText(c.lead) && Array.isArray(c.items) && typeof c.sources === 'number';
 }
 
+/** Whether the item's picture may open a big card: it has one, and ingest did not mark it flat (a logo or screenshot on white,
+ * which on the dark app reads as an empty white box). Anything but a real `true` counts as not flat, so an old feed still works. */
+export function leadPicture(item: Item): boolean {
+  return imageSrc(item) !== undefined && item.imgFlat !== true;
+}
+
 /** The feed if it has the right shape; entries that are malformed are dropped, so one bad item cannot blank the page. */
 export function parseFeed(value: unknown): Feed | undefined {
   const v = value as Partial<Feed> | null;
@@ -184,7 +190,7 @@ const MIX_LOOKAHEAD = 8;  // ...when another source has a story within this many
 const LEAD_POOL = 10;
 export function leadOf(list: Story[]): Story | undefined {
   let best: Story | undefined;
-  for (const s of list.slice(0, LEAD_POOL)) if (imageSrc(s.item) !== undefined && (!best || s.sources > best.sources)) best = s;
+  for (const s of list.slice(0, LEAD_POOL)) if (leadPicture(s.item) && (!best || s.sources > best.sources)) best = s;
   return best;
 }
 
@@ -426,7 +432,7 @@ export interface Section {
 function pickDistinct(here: Story[], seen: Seen): Story[] {
   const picked: Story[] = [];
   const outlets = new Set<string>();
-  const pictured = here.filter((s) => imageSrc(s.item));
+  const pictured = here.filter((s) => leadPicture(s.item));
   for (const [from, newOutlet] of [[pictured, true], [here, true], [here, false]] as const) {
     for (const s of from) {
       if (picked.length >= (from === pictured ? 1 : PER_SECTION) || (newOutlet && outlets.has(s.item.source)) || seen.has(s)) continue;
@@ -608,7 +614,7 @@ const SPORT_COLORS = new Map<string, string>([['nfl', '#5b86c9'], ['cricket', '#
 export function sportSections(list: Story[]): SportSection[] {
   return subtopicsOf(list).flatMap((sub) => {
     const here = list.filter((s) => s.item.subtopic === sub);
-    const lead = here.find((s) => imageSrc(s.item)) ?? here[0];
+    const lead = here.find((s) => leadPicture(s.item)) ?? here[0];
     if (!lead) return [];
     return [{ sub, label: subtopicLabel(sub), color: SPORT_COLORS.get(sub) ?? '#8a8f98', lead, more: here.filter((s) => s !== lead).slice(0, PER_SECTION - 1), total: here.length }];
   });

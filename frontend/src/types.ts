@@ -13,6 +13,7 @@ export interface Item {
   metered?: boolean;
   full?: boolean;  // the article's full text is in articles.json
   img?: string;  // file name of the picture, a copy in our own bucket (see imageSrc)
+  imgFlat?: boolean;  // the picture is a logo, screenshot or product shot on white: never a big card (see leadPicture)
 }
 
 export interface Cluster {

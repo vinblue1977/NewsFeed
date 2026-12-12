@@ -33,7 +33,7 @@ MAX_PER_SOURCE = 40
 # stories, and which older ones make the cut changes from one fetch to the next (ABC News rotates its list, France 24
 # re-dates segments to the top): without this, such a story dropped out of one feed and came back in the next.
 UNLISTED_GRACE = timedelta(hours=3)
-_DERIVED = ("cluster", "full", "img", "imgAt", "nopic")  # worked out again each run, never carried over
+_DERIVED = ("cluster", "full", "img", "imgAt", "imgFlat", "nopic")  # worked out again each run, never carried over
 WORKERS = 8
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})  # a busy or rate-limiting server: worth one more try
 RETRY_PAUSE_SECONDS = (1.0, 3.0)  # random, so the retried searches do not all land together again
