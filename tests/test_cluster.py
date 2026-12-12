@@ -420,3 +420,49 @@ def test_a_second_chance_match_needs_two_members_to_join_a_cluster_of_two() -> N
     third = "quorra velmex tarnish brolly mondial yeoman sconce wicket faro"  # a second-chance match of p1 alone
     assert stories(p1, third) == [["t0", "t1"]]
     assert stories(p1, p2, third) == [["t0", "t1"], ["t2"]]
+
+
+def test_story_topic_is_the_majority_topic_not_the_leads() -> None:
+    items = [
+        mk("a", "Tanker hits river cruise ship in New Orleans", "CBS", T.format("12"), "long summary here", topic="chicago"),
+        mk("b", "All rescued after cruise ship hit by tanker in New Orleans", "BBC", T.format("11"), topic="us"),
+        mk("c", "Tanker slams into river cruise ship in New Orleans", "AP", T.format("10"), topic="us"),
+    ]
+    (story,) = cluster_items(items)
+    assert story["lead"] == "a" and story["topic"] == "us"
+
+
+def test_story_topic_tie_goes_to_the_lead() -> None:
+    items = [
+        mk("a", "Tanker hits river cruise ship in New Orleans", "CBS", T.format("12"), "long summary here", topic="chicago"),
+        mk("b", "All rescued after cruise ship hit by tanker in New Orleans", "BBC", T.format("11"), topic="us"),
+    ]
+    (story,) = cluster_items(items)
+    assert story["topic"] == "chicago"
+
+
+def test_story_topic_tie_without_the_lead_goes_to_the_first_alphabetically() -> None:
+    items = [
+        mk("a", "Tanker hits river cruise ship in New Orleans", "CBS", T.format("12"), "long summary here", topic="world"),
+        mk("b", "All rescued after cruise ship hit by tanker in New Orleans", "BBC", T.format("11"), topic="tech"),
+        mk("c", "Tanker slams into river cruise ship in New Orleans", "AP", T.format("10"), topic="business"),
+        mk("d", "Tanker hits cruise ship on river in New Orleans, all rescued", "NPR", T.format("09"), topic="business"),
+        mk("e", "Cruise ship hit by tanker on New Orleans river", "ABC", T.format("08"), topic="tech"),
+    ]
+    (story,) = cluster_items(items)
+    assert story["lead"] == "a" and story["topic"] == "business"
+
+
+def test_a_tab_only_lead_keeps_its_topic_and_tab_only_members_do_not_vote() -> None:
+    local = [
+        mk("a", "Tanker hits river cruise ship in New Orleans", "CBS", T.format("12"), "long summary here", topic="local"),
+        mk("b", "All rescued after cruise ship hit by tanker in New Orleans", "BBC", T.format("11"), topic="us"),
+        mk("c", "Tanker slams into river cruise ship in New Orleans", "AP", T.format("10"), topic="us"),
+    ]
+    assert cluster_items(local)[0]["topic"] == "local"
+    national = [
+        mk("a", "Tanker hits river cruise ship in New Orleans", "CBS", T.format("12"), "long summary here", topic="us"),
+        mk("b", "All rescued after cruise ship hit by tanker in New Orleans", "BBC", T.format("11"), topic="local"),
+        mk("c", "Tanker slams into river cruise ship in New Orleans", "AP", T.format("10"), topic="local"),
+    ]
+    assert cluster_items(national)[0]["topic"] == "us"

@@ -354,7 +354,7 @@ function QuoteScreen({ markets, earnings, loaded, symbol, now, canGoBack }: { ma
   return (
     <div class="wrap">
       <div class="back"><button type="button" class="ib" aria-label="Back" onClick={goBack}>‹</button></div>
-      <header class="hdr"><div><div class="e">{symbol}</div><h1>{q?.name ?? symbol}</h1></div></header>
+      <header class="hdr"><div>{q?.name && q.name !== symbol && <div class="e">{symbol}</div>}<h1>{q?.name ?? symbol}</h1></div></header>
       {markets && stale && <p class="note warn">Updated {timeAgo(markets.generated, now)}; prices may be out of date.</p>}
       {!q && <p class="note">{markets || loaded ? 'No quote for this symbol right now.' : 'Loading…'}</p>}
       {q && move && (
@@ -1760,7 +1760,7 @@ export function App() {
             <button type="button" class="zone bottom" aria-label="Show the tab bar" onClick={chrome.show} />
           </>
         )}
-        <TabBar hidden={chrome.hidden} />
+        <TabBar hidden={chrome.hidden} current={null} />
       </>
     );
   }
