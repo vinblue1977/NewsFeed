@@ -60,6 +60,20 @@ PAID_PATHS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
+# Tom's Guide lifestyle sections in a tech feed (streaming picks, cooking and lawn care, workouts and diets), dropped whole by
+# choice. Smart-home, smartwatch, fitness-tracker and smart-ring pages, and the gaming, phones, computing, TV, audio and AI
+# sections, are tech and stay.
+LIFESTYLE_PATHS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "tomsguide.com",
+        re.compile(
+            r"^/(?:entertainment|home(?!/smart-home(?:/|$))|wellness(?!/(?:smartwatches|fitness-trackers|smart-rings)(?:/|$)))(?:/|$)",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+
 # (domain, path regex) for sections of a news site that are not news: shopping and deal posts, a stock-picking club's own trades,
 # fantasy-sports advice and evergreen teaching pages.
 NOISE_PATHS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -189,6 +203,8 @@ def low_value_reason(item: dict[str, Any], domains: list[str], path: str) -> str
                 return "promo"
             if SLASHGEAR_NOISE_TITLE.search(title):
                 return "noise"
+        if any(host_matches(domain, {site}) and pattern.search(path) for site, pattern in LIFESTYLE_PATHS):
+            return "noise"
         for site, pattern in NOISE_PATHS:
             if host_matches(domain, {site}) and pattern.search(path):
                 return "promo" if site in _PROMO_SITES else "noise"
