@@ -288,7 +288,7 @@ function TabBar({ hidden = false, current = 'home' }: { hidden?: boolean; curren
       {link('home', '#', 'For you')}
       {link('local', '#/local', 'Local')}
       {link('sports', '#/sports', 'Sports')}
-      {link('films', '#/films', 'Films')}
+      {link('films', '#/films', 'Showbiz')}
       {link('markets', '#/markets', 'Markets')}
       {link('discovery', '#/discovery', BROWSE)}
     </nav>
@@ -707,8 +707,8 @@ function FilmsScreen({ feed, loaded, failed, now, sub, shown, onMore, onPick, on
   const rest = lead ? page.filter((s) => s !== lead) : page;
   return (
     <div class="wrap">
-      <header class="hdr"><div><div class="e">Movies and celebrities</div><h1>Entertainment</h1></div><div class="hact">{sub && <FollowButton sub={sub} following={following} onFollow={onFollow} />}<SettingsLink /></div></header>
-      <nav class="chips" aria-label="Entertainment">
+      <header class="hdr"><div><div class="e">Movies and celebrities</div><h1>Showbiz</h1></div><div class="hact">{sub && <FollowButton sub={sub} following={following} onFollow={onFollow} />}<SettingsLink /></div></header>
+      <nav class="chips" aria-label="Showbiz">
         <button type="button" class={!sub ? 'on' : ''} aria-pressed={!sub} onClick={() => pick(undefined)}>All</button>
         {subs.map((id) => (
           <button key={id} type="button" class={id === sub ? 'on' : ''} aria-pressed={id === sub} onClick={() => pick(id)}>{subtopicLabel(id)}</button>
@@ -721,7 +721,7 @@ function FilmsScreen({ feed, loaded, failed, now, sub, shown, onMore, onPick, on
           <button type="button" class="btn" onClick={onRetry}>Try again</button></div>
       )}
       {feed && isStale(feed.generated, now) && <p class="note warn">Updated {timeAgo(feed.generated, now)}; newer stories may be missing.</p>}
-      {feed && list.length === 0 && <div class="empty"><b>No stories yet</b><span>{sub ? 'Nothing here right now.' : 'Film stories appear here.'}</span></div>}
+      {feed && list.length === 0 && <div class="empty"><b>No stories yet</b><span>{sub ? 'Nothing here right now.' : 'Showbiz stories appear here.'}</span></div>}
       {!sub && groups.map((g) => <TopicSection key={g.sub} section={g} now={now} onAll={() => pick(g.sub)} />)}
       {sub && lead && (
         <StoryAnchor story={lead} class="lead">
