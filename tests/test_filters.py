@@ -284,3 +284,41 @@ def test_viewing_guides_and_live_pages_are_noise(title: str) -> None:
 )
 def test_real_stories_with_live_or_watch_words_pass(title: str) -> None:
     assert block_reason(story(title, "https://example.com/2026/12/11/x")) is None
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/entertainment/netflix/netflix-top-10-movies",
+        "/entertainment/sports/watch-renegades-vs-scorchers",
+        "/home/kitchen-dining/batch-cooking",
+        "/home/15-small-upgrades-to-make-your-home-warmer",
+        "/wellness/workouts/5-mobility-moves",
+        "/wellness/running/361-mega-3-pro-review",
+        "/entertainment",
+        "/home/",
+        "/home/smart-homes-guide",  # a lookalike, not the smart-home section
+        "/Wellness/Workouts/5-mobility-moves",
+    ],
+)
+def test_tomsguide_lifestyle_sections_are_blocked_as_noise(path: str) -> None:
+    assert block_reason(story("A headline", "https://www.tomsguide.com" + path)) == "noise"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/gaming/gta-6-online-is-unlikely-to-arrive-until-next-summer",
+        "/phones/iphones/iphone-18-rumors",
+        "/computing/windows-operating-systems/microsoft-releases-emergency-patch",
+        "/ai/google-gemini/gemini-models-transcribe-audio",
+        "/tvs/what-are-rgb-tvs",
+        "/audio/earbuds/soundpeats-cc3-pro-review",
+        "/home/smart-home/apple-homeview-gets-a-major-update",
+        "/wellness/smartwatches/third-party-garmin-app",
+        "/wellness/fitness-trackers/oura-style-ring-review",
+        "/homepage-redesign-explained",
+    ],
+)
+def test_tomsguide_tech_sections_are_kept(path: str) -> None:
+    assert block_reason(story("A headline", "https://www.tomsguide.com" + path)) is None
