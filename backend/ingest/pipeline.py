@@ -410,7 +410,7 @@ def collect(
         filtered = 0
         duplicates = 0
         for item in sorted(parsed, key=lambda i: i["published"], reverse=True):
-            if kept >= MAX_PER_SOURCE:  # the cap counts stories that survive the filters, not raw entries
+            if kept >= (source.max_items or MAX_PER_SOURCE):  # the cap counts stories that survive the filters, not raw entries
                 break
             published = datetime.fromisoformat(item["published"])
             if now - published > (MAX_AGE_LOCAL if source.topic == "local" else MAX_AGE):
@@ -492,7 +492,8 @@ def carry_over(
     for old in previous:
         if not isinstance(old, dict) or not all(isinstance(old.get(f), str) for f in fields):
             continue
-        if old["topic"] == "local" or old["source_id"] not in fetched or per_source.get(old["source_id"], 0) >= MAX_PER_SOURCE:
+        cap = (known[old["source_id"]].max_items if old["source_id"] in known else None) or MAX_PER_SOURCE
+        if old["topic"] == "local" or old["source_id"] not in fetched or per_source.get(old["source_id"], 0) >= cap:
             continue
         if old["id"] in ids or _dedupe_key(old["url"]) in keys or (old["source"].lower(), old["title"].lower()) in headlines:
             continue

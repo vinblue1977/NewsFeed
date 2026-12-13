@@ -1575,11 +1575,11 @@ def test_a_silent_local_feed_is_not_named_in_the_public_status() -> None:
         ("Israeli ambassador shot outside embassy in Washington DC", "us", "cbs", None),
         ("Ukraine war strains Europe: Morning Rundown", "us", "nbc", None),  # a roundup stays where it is
         ("Blast at Serbian explosives factory", "world", "bbc-world", None),  # already world
-        ("Heat wave scorches Australia", "us", "cbs-weather", "world"),
-        ("Wildfires burn across Greece", "us", "cbs-weather", "world"),
-        ("Storm Eunice batters Britain with record winds", "us", "cbs-weather", "world"),
-        ("Winter storm hits Michigan, thousands lose power", "us", "cbs-weather", None),  # a US state
-        ("Polar vortex could send freezing air to the Midwest", "us", "cbs-weather", None),  # no foreign place
+        ("Heat wave scorches Australia", "us", "us-weather", "world"),
+        ("Wildfires burn across Greece", "us", "us-weather", "world"),
+        ("Storm Eunice batters Britain with record winds", "us", "us-weather", "world"),
+        ("Winter storm hits Michigan, thousands lose power", "us", "us-weather", None),  # a US state
+        ("Polar vortex could send freezing air to the Midwest", "us", "us-weather", None),  # no foreign place
         ("Russia launches drone attack on Kyiv", "us", "cbs", "world"),  # a country's name makes a looser conflict word enough
         ("Venezuelan migrants protest deportation flights", "us", "npr", None),
         ("Chinese drone maker DJI faces ban", "us", "cbs", None),
@@ -2025,3 +2025,18 @@ def test_pages_from_never_news_domains_are_dropped_from_local_searches_only() ->
     lookalike = Source("x", "x", "https://x.example/f", "local")
     items, _ = collect([lookalike], ["Alpha"], now=NOW, fetcher=docs.__getitem__)
     assert len(items) == 1
+
+
+def test_max_items_keeps_the_newest_few_of_a_broad_search() -> None:
+    entries = tuple((f"Storm {n}", f"https://x.example/s{n}", "", f"Fri, 13 Nov 2026 {n:02d}:00:00 GMT") for n in range(1, 9))
+    broad = Source("wx", "Weather", "https://wx.example/f", "us", max_items=3)
+    items, status = collect([broad], now=NOW, fetcher=lambda url: rss(*entries))
+    assert [i["title"] for i in items] == ["Storm 8", "Storm 7", "Storm 6"]
+    assert status["wx"]["items"] == 3
+
+
+def test_carry_over_respects_a_sources_own_cap() -> None:
+    broad = Source("abc-us", "Weather", "https://wx.example/f", "us", max_items=2)
+    items = [_story(0)]
+    assert carry_over(items, {"abc-us": {"ok": True}}, [_story(100), _story(101)], now=NOW, sources=[broad]) == 1
+    assert len(items) == 2
