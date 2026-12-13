@@ -190,6 +190,9 @@ SOURCES: tuple[Source, ...] = (
     _s("pbs", "PBS NewsHour", "https://www.pbs.org/newshour/feeds/rss/headlines", "us"),
     _s("abc", "ABC News", "https://abcnews.go.com/abcnews/topstories", "us"),
     _s("cbs", "CBS News", "https://www.cbsnews.com/latest/rss/main", "us"),
+    # Weather news (storms, freezes, tornadoes, dust plumes) for the US list; it has no tile of its own. Named apart from CBS News
+    # so a weather headline is not a "trusted outlet" breaking-news push on its own (weather alerts have their own push)
+    _s("cbs-weather", "CBS News Weather", "https://www.cbsnews.com/latest/rss/weather", "us"),
     _s("nbc", "NBC News", "https://feeds.nbcnews.com/nbcnews/public/news", "us"),
     _s("thehill", "The Hill", "https://thehill.com/feed/", "us"),
     _s("bbc-us", "BBC News", "https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml", "us"),
