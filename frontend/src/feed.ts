@@ -660,6 +660,13 @@ export interface StoryPage {
   related: Story[];
 }
 
+/** The Story screen's coverage heading. `sources` counts distinct outlets; when an outlet has several articles in the story
+ * the rows outnumber it, so the heading says both ("3 articles from 2 sources") and never contradicts the list. */
+export function coverageHeading(sources: number, articles: number): string {
+  const s = `${sources} ${sources === 1 ? 'source' : 'sources'}`;
+  return articles > sources ? `${articles} articles from ${s}` : `Coverage from ${s}`;
+}
+
 /** Everything the Story screen shows: the articles in the cluster (newest first) and a few other stories on the topic. */
 export function storyPage(feed: Feed, clusterId: string, relatedLimit = 3): StoryPage | undefined {
   const cluster = feed.clusters.find((c) => c.id === clusterId);

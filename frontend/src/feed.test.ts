@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isAi, CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, leadOf, leadPicture, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat, outletsLine } from './feed';
+import { isAi, CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, coverageHeading, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, leadOf, leadPicture, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat, outletsLine } from './feed';
 import type { Feed, Item } from './types';
 import type { Story } from './feed';
 
@@ -173,6 +173,17 @@ describe('feed helpers', () => {
     expect(storyPage(more, 'c1', 1)?.related.map((s) => s.item.id)).toEqual(['r1']);
     expect(storyPage(feed, 'nope')).toBeUndefined();
     expect(storyPage({ ...feed, items: [] }, 'c1')).toBeUndefined();
+  });
+});
+
+describe('coverageHeading', () => {
+  it('counts distinct sources and says so when one outlet has several articles', () => {
+    expect(coverageHeading(2, 2)).toBe('Coverage from 2 sources');
+    expect(coverageHeading(1, 1)).toBe('Coverage from 1 source');
+    expect(coverageHeading(2, 3)).toBe('3 articles from 2 sources');  // two rows from one outlet
+    expect(coverageHeading(1, 2)).toBe('2 articles from 1 source');
+    const page = storyPage(feed, 'c1');  // the fixture's c1: 3 articles from 2 distinct sources
+    expect(coverageHeading(page?.sources ?? 0, page?.items.length ?? 0)).toBe('3 articles from 2 sources');
   });
 });
 
