@@ -78,6 +78,50 @@ _CANON: dict[str, str] = {
     "proposed": "proposal",
     **{w: str(n) for n, w in enumerate("two three four five six seven eight nine ten".split(), 2)},
     **{w: "dead" for w in "killed kill kills killing dies died die death deaths deadly fatal".split()},
+    **{
+        w: str(n)
+        for n, w in enumerate("eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(), 11)
+    },
+    # A nationality and its country are one word to a reader ("Serbian explosives factory", "Serbia explosives factory"), and a
+    # blast is an explosion.
+    **{
+        demonym: country
+        for demonym, country in (
+            ("serbian", "serbia"),
+            ("israeli", "israel"),
+            ("russian", "russia"),
+            ("ukrainian", "ukraine"),
+            ("iranian", "iran"),
+            ("chinese", "china"),
+            ("syrian", "syria"),
+            ("venezuelan", "venezuela"),
+            ("japanese", "japan"),
+            ("pakistani", "pakistan"),
+            ("afghan", "afghanistan"),
+            ("lebanese", "lebanon"),
+            ("egyptian", "egypt"),
+            ("iraqi", "iraq"),
+            ("yemeni", "yemen"),
+            ("sudanese", "sudan"),
+            ("nigerian", "nigeria"),
+            ("kenyan", "kenya"),
+            ("brazilian", "brazil"),
+            ("canadian", "canada"),
+            ("cuban", "cuba"),
+            ("haitian", "haiti"),
+            ("german", "germany"),
+            ("taiwanese", "taiwan"),
+            ("italian", "italy"),
+            ("british", "britain"),
+            ("palestinian", "palestine"),
+            ("belgian", "belgium"),
+            ("catalan", "catalonia"),
+            ("indian", "india"),
+            ("korean", "korea"),
+        )
+    },
+    "explosion": "blast",
+    "explosions": "blast",
 }
 
 # Headlines that make a poor lead for a story: an archive clip, a video, a live blog, opinion, a who's-who or a recap.
