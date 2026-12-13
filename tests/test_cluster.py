@@ -367,7 +367,7 @@ def test_a_second_chance_match_needs_headlines_close_in_time() -> None:
 
 
 def test_a_phrase_is_replaced_only_as_a_whole_word() -> None:
-    assert tokens("German city of Dresden") == {"german", "city", "dresden"}
+    assert tokens("Saxon city of Dresden") == {"saxon", "city", "dresden"}
 
 
 def test_a_headline_that_twins_two_members_of_each_cluster_fuses_them() -> None:
@@ -485,3 +485,33 @@ def test_a_headline_that_twins_two_lone_headlines_does_not_fuse_them() -> None:
         "quorra velmex tarnish mondial yeoman sconce",
         "quorra velmex tarnish brolly zinfan plinth mondial yeoman sconce",
     ) == [["t0", "t2"], ["t1"]]
+
+
+def test_a_nationality_and_its_country_are_one_word() -> None:
+    shared = tokens("Huge blast at Serbian explosives factory") & tokens("Blast at Serbia explosives factory")
+    assert shared >= {"serbia", "blast"}
+    assert "israel" in tokens("Israeli strike hits Gaza") and "russia" in tokens("Russian drones hit Kyiv")
+
+
+def test_explosion_and_blast_are_one_word_and_number_words_reach_twenty() -> None:
+    assert tokens("Explosions rock the capital") & tokens("Blasts rock the capital") >= {"blast"}
+    assert "11" in tokens("Eleven dead") and "15" in tokens("Fifteen hurt") and "20" in tokens("Twenty missing")
+
+
+def test_wire_headlines_in_different_words_for_one_blast_form_one_story() -> None:
+    items = [
+        mk(
+            "a", "Huge blast at Serbian explosives factory kills at least 11", "Guardian", T.format("12"), "long summary", "world"
+        ),
+        mk("b", "Blast at Serbia explosives factory kills 11, injures 1,700", "BBC", T.format("11"), topic="world"),
+        mk("c", "Eleven dead and 1,770 injured after huge explosions at Serbian explosives factory", "ABC", T.format("10")),
+        mk("d", "Senate passes spending bill after overnight session", "NPR", T.format("09"), topic="us"),
+    ]
+    clusters = cluster_items(items)
+    assert sorted(len(c["items"]) for c in clusters) == [1, 3]
+
+
+def test_words_that_are_also_nationalities_in_other_senses_are_left_alone() -> None:
+    assert "poland" not in tokens("Apple to polish its Siri image")
+    assert "france" not in tokens("French Open: Swiatek wins") and "france" not in tokens("Crispy French fries")
+    assert "india" in tokens("Indian army chief visits") and "korea" in tokens("South Korean president visits")
