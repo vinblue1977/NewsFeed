@@ -113,6 +113,17 @@ SLASHGEAR_PROMO_TITLE = re.compile(
     r"|\bunder [$£€]\d[\d,]* .{0,60}\bgifts?\b|\bgift (?:guide|ideas?)\b|\bgreat .{0,20}\bgifts?\b",
     re.IGNORECASE,
 )
+# SlashGear is mostly car, lawn and how-to filler: keep a story only if its TITLE names a real tech term (the summary mentions
+# phones, windows and apps in car pieces too). Ambiguous words are tightened: "windows" only as the OS, "chip" only as silicon.
+SLASHGEAR_TECH_TITLE = re.compile(
+    r"\b(?:android|iphones?|ipads?|ios|apple|google|samsung|galaxy|pixel|tesla|evs?|robots?|robotaxis?|humanoids?|ai|openai|chatgpt"
+    r"|waymo|spacex|starlink|nasa|satellites?|laptops?|tablets?|smartphones?|phones?|windows (?:1\d|xp|update)|microsoft|nvidia"
+    r"|chipsets?|processors?|cpus?|gpus?|vr|headsets?|smartwatch(?:es)?|wi-?fi|routers?|usb|bluetooth|oled|software|firmware"
+    r"|gadgets?|scams?|hack(?:ers?|ed)?|cyber\w*|fcc|ftc|tiktok|musk|autonomous|self-driving|lidar|5g"
+    r"|xbox|playstation|ps5|switch 2"
+    r"|nintendo|gaming|streaming|smart home|cameras?|drones?)\b",
+    re.IGNORECASE,
+)
 SLASHGEAR_NOISE_TITLE = re.compile(
     r"\bvs\.? .{1,80}: which\b"  # "Thick Vs. Thin: Which String Trimmer Line Is Best For Yard Work?"
     r"|^why (?:are|do|does|did) .{0,100}\?$"  # "Why Are Gas Stations Built So Close To Each Other?"
@@ -215,6 +226,8 @@ def low_value_reason(item: dict[str, Any], domains: list[str], path: str) -> str
             if SLASHGEAR_PROMO_TITLE.search(title):
                 return "promo"
             if SLASHGEAR_NOISE_TITLE.search(title):
+                return "noise"
+            if not SLASHGEAR_TECH_TITLE.search(title):
                 return "noise"
         if any(host_matches(domain, {site}) and pattern.search(path) for site, pattern in LIFESTYLE_PATHS):
             return "noise"
