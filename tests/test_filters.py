@@ -210,19 +210,40 @@ def test_slashgear_evergreen_explainers_are_noise(title: str) -> None:
 @pytest.mark.parametrize(
     "title",
     [
-        "Ford's Affordable New Frontline Truck Is A Pickup Without All The Bells & Whistles",
-        "Can A Hybrid Car's Battery Power Your Home In An Emergency Or Blackout?",
+        "6 Ways You Can Make Android More Like iOS",
+        "What Is A 'Downtime Contact' On iPhone?",
+        "The Tesla Model Y Comes In Dead Last Via This Major Vehicle Inspection Report",
         "China's Newest Humanoid Robot Is Built For The Battlefield",
         "FTC Says Scammers Are Using New Tech To Impersonate Grandkids",
-        "Why Ford Is Recalling 400,000 Trucks",
-        "Why Ford Has Been Fined By The NHTSA Again",
-        "Ford Is Offering Discounts On The Mustang Mach-E For Tesla Owners",
         "Elon Musk's Gift To The Smithsonian Is A Falcon 9 Booster",
         "Can You Use Apple CarPlay In The New Mustang? Ford Confirms",
+        "Best Wifi Routers For Gaming In 2026",
     ],
 )
-def test_slashgear_real_news_passes(title: str) -> None:
+def test_slashgear_real_tech_passes(title: str) -> None:
     assert block_reason(story(title, SG, domain="slashgear.com")) is None
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "How Much Could A Toyota Camry Hybrid Battery Cost To Replace?",
+        "Buying A Car Battery At Costco? Here's How Much You Save",
+        "How To Tint Your Car Windows Without Getting A Ticket",
+        "Why Your Car's Paint Chips Faster In Winter",
+        "Ford's Affordable New Frontline Truck Is A Pickup Without All The Bells & Whistles",
+        "12 Brands Owned By John Deere",
+        "What Does A Red Flag With A Yellow Cross Mean In Boating?",
+    ],
+)
+def test_slashgear_car_lawn_and_boat_filler_is_noise(title: str) -> None:
+    assert block_reason(story(title, SG, domain="slashgear.com")) == "noise"
+
+
+def test_slashgear_tech_rule_reads_the_title_not_the_summary() -> None:
+    item = story("Why Your Mulching Mower Keeps Leaving Grass", SG, domain="slashgear.com")
+    item["summary"] = "Check your phone app, your Google calendar and your Windows laptop before you mow."
+    assert block_reason(item) == "noise"
 
 
 def test_slashgear_rules_do_not_apply_to_other_sites() -> None:
