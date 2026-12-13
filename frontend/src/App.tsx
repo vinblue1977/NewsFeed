@@ -10,7 +10,7 @@ import { teamTheme, THEME_VARS, themeVars } from './theme';
 import { followGroups, followLabel, keywordKey, MAX_FOLLOWS, parseFollow, toggleFollow, topicKey } from './follow';
 import { needAttention, sourceHealth } from './health';
 import { externalAttrs, isStandalone, linkAttrs } from './links';
-import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, leadPicture, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, timeAgo, TOPICS, topicLabel, topStory } from './feed';
+import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, leadPicture, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, coverageHeading, timeAgo, TOPICS, topicLabel, topStory } from './feed';
 import { dayKey, loadRead, markRead } from './briefing';
 import { dividerAt, dividerLabel, loadLastVisit, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
 import type { HomeView, Route, Section, Story } from './feed';
@@ -229,7 +229,7 @@ function StoryScreen({ feed, id, now, canGoBack, chromeHidden }: { feed: Feed; i
           <div class="tag">{topicLabel(page.cluster.topic)} · Full coverage</div>
           <h1 class="ttl">{page.cluster.title}</h1>
           <div class="meta">Updated {timeAgo(page.items[0]?.published ?? page.cluster.published, now)} · {page.sources} {page.sources === 1 ? 'source' : 'sources'}</div>
-          <div class="sh"><b>Coverage from {page.sources} {page.sources === 1 ? 'source' : 'sources'}</b></div>
+          <div class="sh"><b>{coverageHeading(page.sources, page.items.length)}</b></div>
           {shown.map((i) => (
             <a class="cv" key={i.id} {...linkAttrs(itemLink(i), STANDALONE)}>
               <span class="fav" style={{ background: badgeColor(i.source) }}>{initial(i.source)}</span>

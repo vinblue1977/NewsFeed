@@ -122,6 +122,14 @@ _CANON: dict[str, str] = {
     },
     "explosion": "blast",
     "explosions": "blast",
+    # One crime, several forms of the word: "burglary", "burglars", "burglarize" (a plural 's' is folded later, so "burglars" is
+    # already "burglar").
+    "burglary": "burglar",
+    "burglaries": "burglar",
+    "burglarize": "burglar",
+    "burglarized": "burglar",
+    "burglarizes": "burglar",
+    "burglarizing": "burglar",
 }
 
 # Headlines that make a poor lead for a story: an archive clip, a video, a live blog, opinion, a who's-who or a recap.

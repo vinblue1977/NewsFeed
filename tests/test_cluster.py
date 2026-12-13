@@ -515,3 +515,17 @@ def test_words_that_are_also_nationalities_in_other_senses_are_left_alone() -> N
     assert "poland" not in tokens("Apple to polish its Siri image")
     assert "france" not in tokens("French Open: Swiatek wins") and "france" not in tokens("Crispy French fries")
     assert "india" in tokens("Indian army chief visits") and "korea" in tokens("South Korean president visits")
+
+
+def test_burglary_burglars_and_burglarize_are_one_word() -> None:
+    assert tokens("Wife says she fled during burglary") & tokens("Home hit by burglars") == {"burglar"}
+    assert "burglar" in tokens("Masked thieves burglarize mansions")
+    assert "burglar" in tokens("Thieves burglarizing homes") and "burglar" in tokens("Thief burglarizes home")
+
+
+def test_a_burglary_told_as_burglary_and_as_burglars_is_one_story() -> None:
+    assert stories(
+        "Killers guitarist's wife jumped from window with infant during burglary",
+        "Burglars hit Killers guitarist's home with wife inside",
+        "Masked thieves burglarize LA mansions",
+    ) == [["t0", "t1"], ["t2"]]
