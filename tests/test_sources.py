@@ -42,3 +42,36 @@ def test_pinkvilla_south_stories_are_filed_before_the_bollywood_copy_of_the_feed
     order = [s.id for s in SOURCES]
     south, rest = order.index("pinkvilla-south"), order.index("pinkvilla")
     assert south < rest  # a story listed twice is kept once, under the first source
+
+
+def test_weather_sources_are_filed_and_named_apart_from_the_trusted_outlets() -> None:
+    from ingest.push import TRUSTED
+
+    by_id = {s.id: s for s in SOURCES}
+    assert "cbs-weather" not in by_id  # years-old evergreen stories: kept 0 items
+    for sid in ("cbs-chicago-weather", "wgn-weather"):
+        assert (by_id[sid].topic, by_id[sid].subtopic) == ("chicago", "chicago")
+    national = by_id["us-weather"]
+    assert (national.topic, national.max_items) == ("us", 6) and national.only_matching
+    assert urlsplit(national.url).hostname == "news.google.com" and "gl=US" in national.url and "when:1d" in national.url
+    # a weather headline must never be a trusted-outlet breaking push
+    assert not {by_id[s].name for s in ("cbs-chicago-weather", "wgn-weather", "us-weather")} & TRUSTED
+
+
+def test_national_weather_search_keeps_only_headlines_that_name_a_storm() -> None:
+    pattern = next(s.only_matching for s in SOURCES if s.id == "us-weather")
+    assert pattern
+    for title in (
+        "Polar vortex disruptions could soon send freezing air to US",
+        "Blizzard warning issued for the Dakotas",
+        "Tornadoes rip through Mississippi",
+        "Hurricane watch for the Gulf Coast",
+        "Nor\u2019easter and snowstorms bury New England",
+    ):
+        assert re.search(pattern, title, re.IGNORECASE), title
+    for title in (
+        "Hurricanes edge Panthers in overtime",  # the team
+        "A Staten Island woman thought her diamond bracelet was gone forever",
+        "Frigid Temperatures to Settle Into Southern Colorado",
+    ):
+        assert not re.search(pattern, title, re.IGNORECASE), title

@@ -36,6 +36,7 @@ class Source:
     skip_title: str | None = (
         None  # case-sensitive regex on the title: drop stories about another country (US politics in an India feed)
     )
+    max_items: int | None = None  # keep only this many (newest first) instead of MAX_PER_SOURCE: a broad search that floods a tab
 
 
 # Site sections that are not India news. The big Indian front pages also carry US, world, sports and lifestyle stories; their
@@ -146,6 +147,18 @@ SOUTH_CINEMA = (
 )
 
 
+# Storm words, one day back, US English. Google News returns about 45 stories a day from dozens of outlets; `only_matching` keeps
+# the ones whose headline names a storm and `max_items` the newest few.
+US_WEATHER_URL = (
+    "https://news.google.com/rss/search?q=polar+vortex+OR+blizzard+OR+%22winter+storm%22+OR+tornado+OR+hurricane"
+    "+OR+%22ice+storm%22+when:1d&hl=en-US&gl=US&ceid=US:en"
+)
+
+
+# The search matches its words anywhere in an article (a Staten Island bakery story matched), so a headline must name one too.
+STORM_RE = r"\b(?:polar vortex|blizzards?|winter storms?|ice storms?|tornado(?:es)?|hurricane|nor['’]easters?|snowstorms?)\b"
+
+
 def _s(
     id: str,  # noqa: A002
     name: str,
@@ -190,9 +203,9 @@ SOURCES: tuple[Source, ...] = (
     _s("pbs", "PBS NewsHour", "https://www.pbs.org/newshour/feeds/rss/headlines", "us"),
     _s("abc", "ABC News", "https://abcnews.go.com/abcnews/topstories", "us"),
     _s("cbs", "CBS News", "https://www.cbsnews.com/latest/rss/main", "us"),
-    # Weather news (storms, freezes, tornadoes, dust plumes) for the US list; it has no tile of its own. Named apart from CBS News
-    # so a weather headline is not a "trusted outlet" breaking-news push on its own (weather alerts have their own push)
-    _s("cbs-weather", "CBS News Weather", "https://www.cbsnews.com/latest/rss/weather", "us"),
+    # National weather: a Google News search of the big storm words, the newest few stories from any outlet (never a solo
+    # breaking-news push, see push.NO_SOLO_PUSH; weather alerts have their own push)
+    Source("us-weather", "Weather news", US_WEATHER_URL, "us", only_matching=STORM_RE, max_items=6),
     _s("nbc", "NBC News", "https://feeds.nbcnews.com/nbcnews/public/news", "us"),
     _s("thehill", "The Hill", "https://thehill.com/feed/", "us"),
     _s("bbc-us", "BBC News", "https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml", "us"),
@@ -228,6 +241,9 @@ SOURCES: tuple[Source, ...] = (
     _s("fox32", "FOX 32 Chicago", "https://www.fox32chicago.com/rss/category/news", "chicago", "chicago"),
     _s("wttw", "WTTW", "https://news.wttw.com/feed", "chicago", "chicago"),
     _s("capitol-il", "Capitol News Illinois", "https://capitolnewsillinois.com/feed/", "chicago", "chicago"),
+    # Chicago forecasts. Named apart from CBS Chicago so a forecast is not a trusted-outlet push (ingest.push)
+    _s("cbs-chicago-weather", "CBS Chicago Weather", "https://www.cbsnews.com/chicago/latest/rss/weather", "chicago", "chicago"),
+    _s("wgn-weather", "WGN Weather", "https://wgntv.com/weather/feed/", "chicago", "chicago"),
     # World
     _s("bbc-world", "BBC News", "https://feeds.bbci.co.uk/news/world/rss.xml", "world"),
     _s("dw", "DW", "https://rss.dw.com/xml/rss-en-world", "world"),

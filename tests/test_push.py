@@ -519,3 +519,11 @@ def test_send_test_statuses(caplog: pytest.LogCaptureFixture) -> None:
     assert push.send_test(config=config(), sender=Recorder(webpush.Expired("gone"))) == "expired"
     assert push.send_test(config=config(), sender=Recorder(RuntimeError("boom"))) == "failed"
     assert "boom" not in caplog.text
+
+
+def test_a_solo_breaking_headline_from_the_weather_search_is_not_pushed() -> None:
+    feed = feed_of(
+        cluster("a", sources=1, title="BREAKING: Tornado hits suburb"), cluster("b", sources=1, title="BREAKING: Quake")
+    )
+    feed["items"][0]["source_id"] = "us-weather"  # a Google News search names the real outlet, here a trusted one
+    assert titles(push.breaking(feed, reg(), {}, NOW)) == ["b"]

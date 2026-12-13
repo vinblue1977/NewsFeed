@@ -56,6 +56,7 @@ DEFAULT_QUIET = (22 * 60, 7 * 60)  # 22:00 to 07:00, when the registration says 
 CONFIG_TTL_SECONDS = 600  # an edit to the parameters reaches a warm container within this long
 NEGATIVE_TTL_SECONDS = 60  # "not set up" is re-checked sooner, so registering the phone takes effect within a minute
 TRUSTED = frozenset({"BBC News", "NPR", "PBS NewsHour", "CBS News", "ABC News", "NBC News", "The Guardian", "Al Jazeera", "DW"})
+NO_SOLO_PUSH = frozenset({"us-weather"})  # a search whose items carry real outlet names: weather has its own push
 BREAKING = re.compile(r"\s*(?:breaking(?:\s+news)?|developing|live)\s*[:|–—-]", re.IGNORECASE)
 WEATHER_SEVERITIES = frozenset({"Severe", "Extreme"})  # Moderate and Minor (a wind advisory, a frost) are not worth a buzz
 TITLE_CHARS = 140
@@ -178,7 +179,10 @@ def breaking(feed: dict[str, Any], reg: Registration, sent: dict[str, Any], now:
         lead = items.get(cluster["lead"], {})
         source = str(lead.get("source", ""))
         title = str(cluster["title"])
-        if not (cluster["sources"] >= MIN_SOURCES or (source in TRUSTED and BREAKING.match(title))):
+        if not (
+            cluster["sources"] >= MIN_SOURCES
+            or (source in TRUSTED and lead.get("source_id") not in NO_SOLO_PUSH and BREAKING.match(title))
+        ):
             continue
         many = cluster["sources"] > 1
         found.append(
