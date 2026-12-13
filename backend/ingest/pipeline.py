@@ -182,7 +182,8 @@ FOREIGN_DEMONYM = re.compile(
 # nationality, which is too often a US resident ("Venezuelan migrants protest", "Chinese drone maker faces ban").
 DISASTER_WORDS = re.compile(
     r"\b(?:blasts?|explosions?|explosives|earthquakes?|quakes?|tsunami|floods?|flooding|typhoon|cyclone|air ?strikes?"
-    r"|strikes?\s+(?:kills?|killed|hits?)|missiles?|shelling|ceasefire|invasion|massacre|stampede|death toll|bombings?)\b",
+    r"|strikes?\s+(?:kills?|killed|hits?)|missiles?|shelling|ceasefire|invasion|massacre|stampede|death toll|bombings?"
+    r"|heat ?waves?|cold snaps?|blizzards?|wildfires?|droughts?|hurricanes?|landslides?|monsoon|storms?|heavy rain)\b",
     re.IGNORECASE,
 )
 CONFLICT_WORDS = re.compile(

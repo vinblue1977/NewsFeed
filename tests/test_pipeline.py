@@ -1575,6 +1575,11 @@ def test_a_silent_local_feed_is_not_named_in_the_public_status() -> None:
         ("Israeli ambassador shot outside embassy in Washington DC", "us", "cbs", None),
         ("Ukraine war strains Europe: Morning Rundown", "us", "nbc", None),  # a roundup stays where it is
         ("Blast at Serbian explosives factory", "world", "bbc-world", None),  # already world
+        ("Heat wave scorches Australia", "us", "cbs-weather", "world"),
+        ("Wildfires burn across Greece", "us", "cbs-weather", "world"),
+        ("Storm Eunice batters Britain with record winds", "us", "cbs-weather", "world"),
+        ("Winter storm hits Michigan, thousands lose power", "us", "cbs-weather", None),  # a US state
+        ("Polar vortex could send freezing air to the Midwest", "us", "cbs-weather", None),  # no foreign place
         ("Russia launches drone attack on Kyiv", "us", "cbs", "world"),  # a country's name makes a looser conflict word enough
         ("Venezuelan migrants protest deportation flights", "us", "npr", None),
         ("Chinese drone maker DJI faces ban", "us", "cbs", None),
