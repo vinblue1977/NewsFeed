@@ -75,3 +75,31 @@ def test_national_weather_search_keeps_only_headlines_that_name_a_storm() -> Non
         "Frigid Temperatures to Settle Into Southern Colorado",
     ):
         assert not re.search(pattern, title, re.IGNORECASE), title
+
+
+def _guardian_skipped(path: str) -> bool:
+    pattern = next(s.skip_path for s in SOURCES if s.id == "guardian-business")
+    assert pattern is not None
+    return re.search(pattern, path, re.IGNORECASE) is not None
+
+
+def test_guardian_business_drops_other_sections() -> None:
+    for path in (
+        "/football/2026/dec/12/manchester-city-tax",
+        "/politics/2026/dec/12/burnham-key-questions",
+        "/world/2026/dec/12/windmills-of-shame",
+        "/us-news/2026/dec/12/trump-g20",
+        "/books/2026/dec/12/indie-trailblazers",
+        "/technology/2026/dec/12/ai-inequality",
+        "/food/2026/dec/12/the-mackerel-mystery",
+    ):
+        assert _guardian_skipped(path), path
+
+
+def test_guardian_business_keeps_business_and_money() -> None:
+    for path in (
+        "/business/2026/dec/12/ftse-100-closes-higher",
+        "/money/2026/dec/12/energy-bills",
+        "/business/live/2026/dec/12/markets-live",
+    ):
+        assert not _guardian_skipped(path), path

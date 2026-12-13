@@ -123,6 +123,10 @@ NOT_WORLD_TITLE = (
 )
 
 
+# The Guardian's UK business feed also carries football, politics, world, recipes and books. Only the business and money sections
+# stay (an allow-list: an unseen section is dropped). Technology stories reach the Tech tab through the tech feeds, not here.
+GUARDIAN_NOT_BUSINESS_PATH = r"^(?!/(?:business|money)/)"
+
 # The Economic Times top-stories feed mixes in general news (India, politics, international, sports, defence...), which the India
 # and World sources already cover. Only its business sections stay (an allow-list: an unseen section is dropped, not shown).
 ET_NOT_BUSINESS_PATH = r"^(?!/(?:news/(?:economy|company|finance)|markets|industry|wealth|small-biz|tech|jobs|mf|budget[\w-]*)/)"
@@ -390,5 +394,12 @@ SOURCES: tuple[Source, ...] = (
         skip_path=ET_NOT_BUSINESS_PATH,
     ),
     _s("bbc-business", "BBC News", "https://feeds.bbci.co.uk/news/business/rss.xml", "business"),
-    _s("guardian-business", "The Guardian", "https://www.theguardian.com/uk/business/rss", "business"),
+    # The UK business feed also carries football, politics, world, recipes and books: only its business and money sections stay
+    _s(
+        "guardian-business",
+        "The Guardian",
+        "https://www.theguardian.com/uk/business/rss",
+        "business",
+        skip_path=GUARDIAN_NOT_BUSINESS_PATH,
+    ),
 )
