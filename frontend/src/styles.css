@@ -246,7 +246,7 @@ img.pic, img.thumb { filter: brightness(.92); border: 1px solid rgb(255 255 255 
 .ib::after { content: ""; position: absolute; inset: -3px; }  /* tap target: 38px -> 44px */
 .sc { margin: 0 16px 10px; background: var(--card-bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .sc > * + * { border-top: 1px solid var(--line); }
-.g { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; color: inherit; text-decoration: none; }
+.g { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; min-height: 44px; color: inherit; text-decoration: none; }
 .g .teams { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .g .teams > div { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; }
 .g .teams span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -273,7 +273,8 @@ img.pic, img.thumb { filter: brightness(.92); border: 1px solid rgb(255 255 255 
 .lc .sub { font-size: 12px; color: var(--muted); }
 .teams { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
 .tchips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.tchips button, .tsug button { background: var(--chip); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 14px; color: var(--fg); min-height: 36px; }
+.tchips button, .tsug button { background: var(--chip); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 14px; color: var(--fg); min-height: 36px; position: relative; }
+.tchips button::after, .tsug button::after { content: ""; position: absolute; inset: -5px; }  /* tap target: 36px -> 44px (inset is from the padding box, so it reaches 4px past the border box; relies on border-box sizing and min-height 36px); the gaps are 8px, so neighbours' hit areas just touch */
 .trow { display: flex; gap: 8px; align-items: center; }
 .trow input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
 .tsug { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
@@ -347,7 +348,7 @@ img.pic, img.thumb { filter: brightness(.92); border: 1px solid rgb(255 255 255 
 .fbtn { position: relative; border: 1px solid var(--accent); background: none; color: var(--accent); border-radius: 999px; padding: 8px 14px; font-size: 14px; font-weight: 600; min-height: 36px; white-space: nowrap; }
 .fbtn.on { background: var(--accent); color: var(--on-accent); }
 .fbtn:disabled { opacity: .5; }
-.fbtn::after { content: ""; position: absolute; inset: -4px -2px; }  /* tap target: 37px -> 45px */
+.fbtn::after { content: ""; position: absolute; inset: -5px -2px; }  /* tap target: 37px -> 45px (padding box excludes the border) */
 .hdr > .fbtn { margin-bottom: 4px; }
 .row-between { display: flex; justify-content: space-between; align-items: baseline; }
 .row-between .manage { color: var(--accent); text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 13px; text-decoration: none; }
