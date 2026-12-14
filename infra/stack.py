@@ -337,12 +337,13 @@ class NewsStack(Stack):
             response_headers_policy=revalidate,
         )
 
-        # ---- alarm: any failed or timed-out ingest run. Notifies the topic the account's other alarms already use, found by
-        # name in this account and region (no account ID in the repo). A standard alarm: inside the 10 free ones.
+        # ---- alarm: any run of the ingest Lambda that raises or times out (not one that returns after a per-feed failure).
+        # Notifies the topic the account's other alarms already use, found by name in this account and region (no account ID
+        # in the repo). A standard alarm: inside the 10 free ones.
         alarm = cloudwatch.Alarm(
             self,
             "IngestFailed",
-            alarm_description="The News ingest Lambda failed or timed out.",
+            alarm_description="A News ingest Lambda run (feeds or the 5-minute markets refresh) raised an error or timed out.",
             metric=fn.metric_errors(period=Duration.minutes(15), statistic="Sum"),  # runs are every 15 or 30 minutes
             threshold=1,
             evaluation_periods=1,
@@ -350,9 +351,9 @@ class NewsStack(Stack):
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,  # no run, no error: quiet nights stay OK
         )
         topic_arn = self.format_arn(service="sns", resource=ALERT_TOPIC, arn_format=ArnFormat.NO_RESOURCE_NAME)
-        alarm.add_alarm_action(  # the CDK stub names bind()'s parameters differently from its own interface
-            cw_actions.SnsAction(sns.Topic.from_topic_arn(self, "AlertTopic", topic_arn))  # pyright: ignore[reportArgumentType]
-        )
+        action = cw_actions.SnsAction(sns.Topic.from_topic_arn(self, "AlertTopic", topic_arn))
+        alarm.add_alarm_action(action)  # pyright: ignore[reportArgumentType]  # the CDK stub names bind()'s parameters differently
+        alarm.add_ok_action(action)  # pyright: ignore[reportArgumentType]  # and a message when it recovers
 
         CfnOutput(self, "SiteUrl", value=f"https://{distribution.distribution_domain_name}")
         CfnOutput(self, "DataBucketName", value=data_bucket.bucket_name)

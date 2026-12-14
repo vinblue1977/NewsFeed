@@ -237,6 +237,7 @@ def test_a_failed_ingest_run_rings_the_shared_alert_topic_once_per_quarter_hour(
             "ComparisonOperator": "GreaterThanOrEqualToThreshold",
             "TreatMissingData": "notBreaching",
             "AlarmActions": [f"arn:aws:sns:us-east-2:{ACCOUNT}:ComedTopic"],
+            "OKActions": [f"arn:aws:sns:us-east-2:{ACCOUNT}:ComedTopic"],
             "Dimensions": [{"Name": "FunctionName", "Value": Match.any_value()}],
         },
     )
