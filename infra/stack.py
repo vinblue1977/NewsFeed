@@ -6,9 +6,11 @@ No login, no user table: the app is static files plus feed JSON that the ingest 
 
 from typing import Any
 
-from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
+from aws_cdk import ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_cloudfront as cloudfront
 from aws_cdk import aws_cloudfront_origins as origins
+from aws_cdk import aws_cloudwatch as cloudwatch
+from aws_cdk import aws_cloudwatch_actions as cw_actions
 from aws_cdk import aws_events as events
 from aws_cdk import aws_events_targets as targets
 from aws_cdk import aws_iam as iam
@@ -16,6 +18,7 @@ from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_s3_deployment as s3deploy
+from aws_cdk import aws_sns as sns
 from cdk_nag import NagPackSuppression, NagSuppressions, RegexAppliesTo
 from constructs import Construct
 
@@ -23,6 +26,7 @@ from infra.bundle import ingest_code
 
 MANIFEST = "manifest.webmanifest"
 DATA_PREFIX = "data"  # CloudFront serves the data bucket at /data/*
+ALERT_TOPIC = "ComedTopic"  # the existing SNS topic that the account's other alarms notify
 IMAGE_DAYS = 4  # story pictures (data/img/*) are deleted after this; the feed names one only while younger (ingest/images.py)
 WATCHLIST_KEY = "private/watchlist.json"  # outside data/, so CloudFront never serves it
 FINNHUB_PARAM = "/portfolio-tracker/finnhub-api-key"  # shared with the portfolio tracker: read-only, one parameter
@@ -332,6 +336,24 @@ class NewsStack(Stack):
             origin_request_policy=cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
             response_headers_policy=revalidate,
         )
+
+        # ---- alarm: any run of the ingest Lambda that raises or times out (not one that returns after a per-feed failure).
+        # Notifies the topic the account's other alarms already use, found by name in this account and region (no account ID
+        # in the repo). A standard alarm: inside the 10 free ones.
+        alarm = cloudwatch.Alarm(
+            self,
+            "IngestFailed",
+            alarm_description="A News ingest Lambda run (feeds or the 5-minute markets refresh) raised an error or timed out.",
+            metric=fn.metric_errors(period=Duration.minutes(15), statistic="Sum"),  # runs are every 15 or 30 minutes
+            threshold=1,
+            evaluation_periods=1,
+            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,  # no run, no error: quiet nights stay OK
+        )
+        topic_arn = self.format_arn(service="sns", resource=ALERT_TOPIC, arn_format=ArnFormat.NO_RESOURCE_NAME)
+        action = cw_actions.SnsAction(sns.Topic.from_topic_arn(self, "AlertTopic", topic_arn))
+        alarm.add_alarm_action(action)  # pyright: ignore[reportArgumentType]  # the CDK stub names bind()'s parameters differently
+        alarm.add_ok_action(action)  # pyright: ignore[reportArgumentType]  # and a message when it recovers
 
         CfnOutput(self, "SiteUrl", value=f"https://{distribution.distribution_domain_name}")
         CfnOutput(self, "DataBucketName", value=data_bucket.bucket_name)
