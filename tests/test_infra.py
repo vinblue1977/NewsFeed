@@ -221,6 +221,28 @@ def test_app_tags_reach_every_taggable_resource() -> None:
                 assert APP_TAGS.items() <= tags.items(), f"{stack.stack_name}/{logical_id} lacks the app tags"
 
 
+def test_a_failed_ingest_run_rings_the_shared_alert_topic_once_per_quarter_hour() -> None:
+    template = _synthesized(ACCOUNT)[1]
+    alarms = template.find_resources("AWS::CloudWatch::Alarm")
+    assert len(alarms) == 1  # only the ingest alarm: each standard alarm past the 10 free ones costs money
+    template.has_resource_properties(
+        "AWS::CloudWatch::Alarm",
+        {
+            "MetricName": "Errors",
+            "Namespace": "AWS/Lambda",
+            "Statistic": "Sum",
+            "Period": 900,
+            "EvaluationPeriods": 1,
+            "Threshold": 1,
+            "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+            "TreatMissingData": "notBreaching",
+            "AlarmActions": [f"arn:aws:sns:us-east-2:{ACCOUNT}:ComedTopic"],
+            "Dimensions": [{"Name": "FunctionName", "Value": Match.any_value()}],
+        },
+    )
+    assert ACCOUNT not in json.dumps(Path("infra/stack.py").read_text())  # the account comes from the environment
+
+
 def test_a_failed_ingest_is_not_retried_by_lambda() -> None:
     template = _synthesized(ACCOUNT)[1]
     template.has_resource_properties("AWS::Lambda::EventInvokeConfig", {"MaximumRetryAttempts": 0})
