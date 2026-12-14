@@ -2040,3 +2040,70 @@ def test_carry_over_respects_a_sources_own_cap() -> None:
     items = [_story(0)]
     assert carry_over(items, {"abc-us": {"ok": True}}, [_story(100), _story(101)], now=NOW, sources=[broad]) == 1
     assert len(items) == 2
+
+
+def _screened(title: str, source: Source, domain: str = "", place: str | None = None, source_id: str | None = None) -> Any:
+    item: dict[str, Any] = {
+        "title": title,
+        "url": f"https://{domain or 'x.example'}/a",
+        "summary": "",
+        "domain": domain,
+        "topic": source.topic,
+        "source_id": source_id or source.id,
+    }
+    if source.subtopic:
+        item["subtopic"] = source.subtopic
+    place_re = re.compile(place, re.IGNORECASE) if place else None
+    verdict, _ = pipeline.screen(item, source, pipeline._rules(), place_re)
+    return verdict, item
+
+
+def test_a_detroit_news_story_never_reaches_local_even_when_it_names_a_nearby_place() -> None:
+    search = Source("l", "l", "https://news.google.com/rss/search?q=x", "local", trusted=True, vetted=True)
+    title = "Lincolnshire Country Club ... Crete"
+    assert _screened(title, search, "detroitnews.com", "Lincolnshire")[0] == pipeline.FILTERED
+    assert _screened(title, search, "dailyherald.com", "Lincolnshire")[0] is None  # a local paper naming the place stays
+
+
+def test_a_netflix_boxing_story_is_not_local_but_other_local_stories_stay() -> None:
+    search = Source("l", "l", "https://news.google.com/rss/search?q=x", "local", trusted=True, vetted=True)
+    for title in ("Netflix boxing card puts Chicago on the map", "Chicago fans watch the boxing night on Netflix"):
+        assert _screened(title, search, "dailyherald.com", "Chicago")[0] == pipeline.FILTERED
+    assert _screened("Chicago boxing gym reopens", search, "dailyherald.com", "Chicago")[0] is None
+
+
+def test_a_cnbc_politics_story_is_filed_under_us_not_business() -> None:
+    cnbc = Source("cnbc", "CNBC", "https://cnbc.example/f", "business")
+    verdict, item = _screened("Sen. Scott daylight saving", cnbc)
+    assert verdict is None and item["topic"] == "us"
+    assert _screened("Sen. Warren says bank stocks are too risky", cnbc)[1]["topic"] == "business"  # a Business word keeps it
+    assert _screened("Oil prices jump as Iran war widens", cnbc)[1]["topic"] == "business"
+    assert _screened("Sen. Warren presses Fed on rate cuts", cnbc)[1]["topic"] == "business"  # only the clock story moves
+    markets = Source("cnbc-finance", "CNBC", "https://cnbc.example/m", "business", "markets")
+    assert _screened("Sen. Scott daylight saving", markets)[1]["topic"] == "us"
+    assert "subtopic" not in _screened("Sen. Scott daylight saving", markets)[1]
+
+
+def test_an_opinion_outlet_column_about_a_foreign_war_stays_in_us_while_news_feeds_still_move() -> None:
+    title = "The Iran war is a disaster nobody wants to end"
+    slate = Source("slate-politics", "Slate", "https://slate.example/f", "us", "politics")
+    assert _screened(title, slate)[1]["topic"] == "us"
+    abc = Source("abc", "ABC News", "https://abc.example/f", "us")
+    assert _screened(title, abc)[1]["topic"] == "world"
+
+
+def test_a_bollywood_story_in_a_world_feed_goes_to_showbiz() -> None:
+    bbc = Source("bbc-world", "BBC News", "https://bbc.example/f", "world")
+    verdict, item = _screened("'It was never my intention to be patriarchal': Karan Johar on Kabhi Khushi Kabhie Gham at 25", bbc)
+    assert verdict is None and item["topic"] == "entertainment" and item["subtopic"] == "bollywood"
+    assert _screened("Iran war live: talks resume", bbc)[1]["topic"] == "world"
+    assert _screened("Salman Khan receives death threats from gang", bbc)[1]["topic"] == "world"  # a hard-news angle stays
+
+
+def test_a_newsletter_issue_in_a_local_feed_is_dropped_but_a_story_about_one_stays() -> None:
+    official = Source("o", "o", "https://o.example/f", "local", trusted=True)
+    assert _screened("December Mainstream Newsletter", official, "content.govdelivery.com")[0] == pipeline.FILTERED
+    assert _screened("Mainstream Newsletter - December 2026", official)[0] == pipeline.FILTERED  # a date or publisher suffix
+    assert _screened("Village newsletter editor wins state award", official)[0] is None
+    national = Source("n", "n", "https://n.example/f", "us")
+    assert _screened("Why Substack newsletter", national)[0] is None  # local feeds only

@@ -79,10 +79,15 @@ LOCAL_SEARCH_NOISE_DOMAINS = frozenset(
         "tributearchive.com",  # obituary listings
         "facebook.com",  # a page's post, not a publisher
         "storymaps.arcgis.com",  # a map or project tracker page
+        "detroitnews.com",  # a Michigan paper: its "Lincolnshire Country Club" and "Crete" stories are not the Illinois places
     }
 )
 # Local pages that are not a story: a how-to-watch stream page, a daily cartoon, an obituary listing page.
-LOCAL_NOISE_TITLE = re.compile(r"^how to watch\b|^editorial cartoon\b|\bobituary\s*\|", re.IGNORECASE)
+# A Netflix boxing card is a streaming story that names a Chicago-area place only in passing.
+LOCAL_NOISE_TITLE = re.compile(
+    r"^how to watch\b|^editorial cartoon\b|\bobituary\s*\||\bnetflix\b.{0,60}\bboxing\b|\bboxing\b.{0,60}\bnetflix\b",
+    re.IGNORECASE,
+)
 
 
 def _from_local_publisher(item: dict[str, Any]) -> bool:
@@ -197,13 +202,39 @@ US_WORDS = re.compile(
 )
 US_STATE = re.compile(rf"\b(?:{US_STATES}|Puerto Rico|Guam)\b")  # a story set in a US state or territory is a US story
 ROUNDUP = re.compile(r"\bRundown\b|\. And,? ", re.IGNORECASE)  # a headline that bundles several stories: left where it is
+# Opinion outlets: their columns about a foreign war are commentary, not world news, so they are never moved to World.
+OPINION_FEEDS = frozenset({"slate-politics", "reason", "natreview", "motherjones"})
+# A Bollywood story a general World or US feed carries (BBC on Karan Johar): it belongs in Showbiz, not World.
+BOLLYWOOD_TITLE = re.compile(
+    r"\b(?:Bollywood|Karan Johar|Koffee With Karan|Kabhi Khushi Kabhie Gham|Shah Rukh Khan|Salman Khan|Aamir Khan"
+    r"|Amitabh Bachchan)\b",
+    re.IGNORECASE,
+)
+# A hard-news angle on a Bollywood name (a threat, an arrest, a death) stays where the feed put it.
+HARD_NEWS_TITLE = re.compile(
+    r"\b(?:arrest\w*|court|police|killed|shot|threat\w*|attack\w*|dies|died|death|murder\w*|jail\w*)\b", re.IGNORECASE
+)
+# CNBC files the daylight-saving politics story under Business; a Business word keeps it.
+CNBC_POLITICS_TITLE = re.compile(r"\bdaylight saving\b", re.IGNORECASE)
+# A newsletter issue in a local feed ("December Mainstream Newsletter"): a mailing, not a story. A trailing suffix is allowed.
+NEWSLETTER_TITLE = re.compile(r"\bnewsletter\b(?:\s*[-–—|:(].*)?$", re.IGNORECASE)
 
 
 def corrected_topic(item: dict[str, Any]) -> str | None:
     """A better topic for a clearly misfiled story, or None to keep its own. Business, then World, for a general outlet's
     technology-feed story with no technology words; World for a US-feed story about a foreign country's government or election
-    that does not name the US (or about a disaster, attack or conflict there: "Serbian explosives factory blast")."""
+    that does not name the US (or about a disaster, attack or conflict there: "Serbian explosives factory blast"); Showbiz for a
+    Bollywood story in a World or US feed (unless it has a hard-news angle); US for CNBC's daylight-saving politics story."""
     title = item["title"]
+    if item["topic"] in ("world", "us") and BOLLYWOOD_TITLE.search(title) and not HARD_NEWS_TITLE.search(title):
+        return "entertainment"
+    if (
+        item["topic"] == "business"
+        and str(item.get("source_id", "")).startswith("cnbc")
+        and CNBC_POLITICS_TITLE.search(title)
+        and not BUSINESS_WORDS.search(title)
+    ):
+        return "us"
     if item["topic"] == "tech" and item.get("source_id") == "ars" and re.search(ARS_HEALTH_PATH, urlsplit(item["url"]).path):
         return "us"  # Ars Technica's health section (medical bills, the CDC) is US health news
     if item["topic"] == "tech" and item.get("source_id") in GENERAL_TECH_FEEDS and not TECH_WORDS.search(title):
@@ -211,7 +242,11 @@ def corrected_topic(item: dict[str, Any]) -> str | None:
             return "business"
         if WORLD_WORDS.search(title):
             return "world"
-    if item["topic"] == "us" and not (US_WORDS.search(title) or US_STATE.search(title) or ROUNDUP.search(title)):
+    if (
+        item["topic"] == "us"
+        and item.get("source_id") not in OPINION_FEEDS
+        and not (US_WORDS.search(title) or US_STATE.search(title) or ROUNDUP.search(title))
+    ):
         country = FOREIGN_COUNTRY.search(title)
         if country and (GOVERNMENT_WORDS.search(title) or CONFLICT_WORDS.search(title)):
             return "world"
@@ -328,6 +363,8 @@ def screen(
         return FILTERED, False
     if source.vetted and not (_from_local_publisher(item) or (place_re and _mentions(item, place_re))):
         return FILTERED, False  # the search matches places anywhere in an article: an outside paper's story must name one
+    if source.topic == "local" and NEWSLETTER_TITLE.search(item["title"]):
+        return FILTERED, False
     if source.news_only and not headline_like(item):
         return FILTERED, False
     if source.skip_path and re.search(source.skip_path, urlsplit(item["url"]).path, re.IGNORECASE):
@@ -342,6 +379,8 @@ def screen(
     if topic := corrected_topic(item):
         item["topic"] = topic
         item.pop("subtopic", None)  # the source's sub-topic belongs to the section the story left
+        if topic == "entertainment":
+            item["subtopic"] = "bollywood"
         moved = True
     if _leaked(item, rules.sport_leak, rules.sport_angle, rules.not_tech, rules.ars_entertainment):
         return FILTERED, moved  # sport or a TV recap in a news or technology feed: no section of its own
