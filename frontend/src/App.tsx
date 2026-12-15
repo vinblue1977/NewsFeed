@@ -10,7 +10,7 @@ import { teamTheme, THEME_VARS, themeVars } from './theme';
 import { followGroups, followLabel, keywordKey, MAX_FOLLOWS, parseFollow, toggleFollow, topicKey } from './follow';
 import { needAttention, sourceHealth } from './health';
 import { externalAttrs, isStandalone, linkAttrs } from './links';
-import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, leadPicture, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, coverageHeading, timeAgo, TOPICS, topicLabel, topStory } from './feed';
+import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORDER, SPORTS_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, leadPicture, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, coverageHeading, timeAgo, TOPICS, topicLabel, topStory } from './feed';
 import { dayKey, loadRead, markRead } from './briefing';
 import { dividerAt, dividerLabel, loadLastVisit, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
 import type { HomeView, Route, Section, Story } from './feed';
@@ -642,7 +642,7 @@ function SportsScreen({ feed, scores, schedule, scheduleCollapsed, onToggleSched
   const step = Math.floor(now.getTime() / BREAKING_STEP_MS);  // re-rank only every few minutes
   const rankNow = useMemo(() => new Date(step * BREAKING_STEP_MS), [step]);
   const all = useMemo(() => (feed ? mixSources(byBreaking(stories(feed, 'sports'), rankNow)) : []), [feed, rankNow]);
-  const subs = useMemo(() => subtopicsOf(all), [all]);
+  const subs = useMemo(() => inOrder(subtopicsOf(all), SPORTS_ORDER), [all]);
   const list = useMemo(() => (sub ? mixSources(all.filter((s) => s.item.subtopic === sub)) : all), [all, sub]);  // mixed again once filtered
   const scoreView = useMemo(() => scoresFor(scores, sub, now), [scores, sub, now]);
   const mine = useMemo(() => teamCards(scores, teams, now), [scores, teams, now]);

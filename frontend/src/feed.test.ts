@@ -391,6 +391,11 @@ describe('sports tab helpers', () => {
 });
 
 describe('sportSections', () => {
+  it('always lists NFL, then cricket, then tennis, whatever the story counts', () => {
+    const got = sportSections([mk('t1', 'tennis'), mk('t2', 'tennis'), mk('t3', 'tennis'), mk('c1', 'cricket'), mk('c2', 'cricket'), mk('n1', 'nfl')]);
+    expect(got.map((g) => g.sub)).toEqual(['nfl', 'cricket', 'tennis']);
+  });
+
   const mk = (id: string, subtopic?: string, img?: string) => ({ item: { id, title: id, url: 'https://x.test', summary: '', published: '2026-11-15T10:00:00Z', source: 's', topic: 'sports' as const, subtopic, img }, cluster: undefined, sources: 1 });
   it('makes a section per sport, most stories first, led by a story with a picture', () => {
     const got = sportSections([mk('c1', 'cricket'), mk('n1', 'nfl'), mk('n2', 'nfl', '0123456789abcdef.jpg'), mk('n3', 'nfl'), mk('n4', 'nfl'), mk('x')]);
