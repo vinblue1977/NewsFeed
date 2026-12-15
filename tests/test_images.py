@@ -14,9 +14,9 @@ from ingest.sources import Source
 
 AT = chr(64)  # kept out of literals so the privacy guard does not read a URL with userinfo as an email
 SRC = Source("t", "Test", "https://example.com/feed", "us")
-JPEG = b"\xff\xd8\xff\xe0" + b"0" * 2000
-PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 2000
-WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"0" * 2000
+JPEG = b"\xff\xd8\xff\xe0" + b"0" * 2000 + b"\xff\xd9"
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 2000 + b"IEND\xaeB`\x82"
+WEBP = b"RIFF" + (2004).to_bytes(4, "little") + b"WEBPVP8 " + b"0" * 2000
 
 
 def fresh(name: str) -> tuple[str, float]:
@@ -90,6 +90,26 @@ class Resp(io.BytesIO):
 def test_fetch_returns_the_bytes_and_extension(monkeypatch: pytest.MonkeyPatch, public: None) -> None:
     monkeypatch.setattr(images._OPENER, "open", lambda req, timeout: Resp(PNG))
     assert fetch_image("https://i.example/a") == (PNG, "png")
+
+
+def _with_length(body: bytes, length: object) -> Resp:
+    r = Resp(body)
+    r.headers = {"Content-Length": str(length)}  # type: ignore[attr-defined]
+    return r
+
+
+def test_fetch_refuses_a_picture_cut_short(monkeypatch: pytest.MonkeyPatch, public: None) -> None:
+    for cut in (_with_length(JPEG[:1000], len(JPEG)), Resp(JPEG[:-2]), Resp(PNG[:-10]), Resp(WEBP[:1500])):
+        monkeypatch.setattr(images._OPENER, "open", lambda req, timeout, cut=cut: cut)
+        with pytest.raises(images.ImageError, match="cut short"):
+            fetch_image("https://i.example/a")
+
+
+def test_fetch_keeps_whole_pictures(monkeypatch: pytest.MonkeyPatch, public: None) -> None:
+    cases = ((_with_length(JPEG, len(JPEG)), "jpg"), (Resp(JPEG + b"0" * 20_000), "jpg"), (_with_length(PNG, "abc"), "png"))
+    for whole, ext in cases:
+        monkeypatch.setattr(images._OPENER, "open", lambda req, timeout, whole=whole: whole)
+        assert fetch_image("https://i.example/a")[1] == ext
 
 
 def test_fetch_refuses_what_is_not_a_small_public_image(monkeypatch: pytest.MonkeyPatch, public: None) -> None:

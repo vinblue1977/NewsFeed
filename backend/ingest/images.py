@@ -251,13 +251,25 @@ def fetch_image(url: str, *, from_page: bool = False) -> tuple[bytes, str]:
     return body, ext
 
 
+def _complete(body: bytes, ext: str) -> bool:
+    """False when the bytes end before the picture does: a cut-off one shows its top strip and a blank rest. Tail checks only
+    (a JPEG may carry trailers after its end marker)."""
+    if ext == "jpg":
+        return b"\xff\xd9" in body[-65536:]
+    if ext == "png":
+        return b"IEND" in body[-32:]
+    return len(body) >= struct.unpack("<I", body[4:8])[0] + 8  # WebP: the RIFF size field says how long the file is
+
+
 def _fetch_one(url: str) -> tuple[bytes, str]:
     _check_url(url)
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/jpeg,image/png,image/webp"})  # noqa: S310  (https checked above)
     deadline = time.monotonic() + DEADLINE_SECONDS
     body = bytearray()
+    expected: object = None
     try:
         with _OPENER.open(request, timeout=TIMEOUT_SECONDS) as response:
+            expected = getattr(response, "headers", None) and response.headers.get("Content-Length")
             while chunk := response.read(8192):
                 body += chunk
                 if len(body) > MAX_BYTES:
@@ -271,6 +283,8 @@ def _fetch_one(url: str) -> tuple[bytes, str]:
         raise ImageError("not a JPEG, PNG or WebP image")
     if len(body) < MIN_BYTES:
         raise ImageError("image is too small to be a story picture")
+    if (isinstance(expected, str) and expected.isdigit() and len(body) < int(expected)) or not _complete(bytes(body), ext):
+        raise ImageError("image download was cut short")  # http.client can end a fixed-length body early without an error
     return bytes(body), ext
 
 
