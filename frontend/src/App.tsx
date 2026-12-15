@@ -981,19 +981,19 @@ function FollowEditor({ following, onChange }: { following: string[]; onChange: 
         <ul class="tchips">
           {following.map((k) => {
             const f = parseFollow(k);
-            const label = f ? (f.kind === 'topic' ? followLabel(f) : f.words.join(', ')) : k;
+            const label = f ? (f.kind === 'topic' ? followLabel(f) : [...f.words, ...f.skip.map((w) => `-${w}`)].join(', ')) : k;
             return <li key={k}><button type="button" aria-label={`Stop following ${label}`} onClick={() => onChange(following.filter((x) => x !== k))}>{label} <span aria-hidden="true">×</span></button></li>;
           })}
         </ul>
       )}
       {following.length === 0 && <p class="note">Nothing followed yet. Follow a topic from its list, or add a keyword here.</p>}
       <form class="fld trow" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <input type="text" value={text} maxLength={120} placeholder="US election, midterms" aria-label="Keyword to follow"
+        <input type="text" value={text} maxLength={120} placeholder="Bears, -AI, -market" aria-label="Keyword to follow"
           onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)} />
         <button type="submit" class="btn" disabled={!key || (full && !following.includes(key))}>Follow</button>
       </form>
       {full && <p class="note" role="status">You follow {MAX_FOLLOWS} things, the most there is room for. Remove one to add another.</p>}
-      <p class="fine">Separate words with commas; a story with any of them counts. Matches the start of a word in the headline or summary.</p>
+      <p class="fine">Separate words with commas; a story with any of them counts. Matches the start of a word in the headline or summary. Put a minus before a word to leave out stories that have it, as a whole word ("-market" does not leave out "markets"): "Bears, -AI, -market".</p>
     </div>
   );
 }
