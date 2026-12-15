@@ -53,12 +53,14 @@ def test_local_science_and_browse_lists_are_covered_and_each_id_is_listed_once()
     items = [
         row("loc", "local", 40),
         row("sci", "science", 50, "science"),
+        row("hea", "health", 55, "health"),
+        row("opi", "opinion", 45, "opinion"),
         row("gad", "tech", 60, "gadgets"),
         row("bad", "world", 0),
     ]
     items[3]["published"] = "not a date"
     ids = on_screen(items, [], NOW)
-    assert sorted(ids) == ["bad", "gad", "loc", "sci"] and len(ids) == len(set(ids))
+    assert sorted(ids) == ["bad", "gad", "hea", "loc", "opi", "sci"] and len(ids) == len(set(ids))
 
 
 def test_a_news_tab_lists_only_its_own_clusters_and_an_unknown_cluster_still_shows() -> None:
@@ -81,3 +83,13 @@ def test_a_cluster_whose_lead_is_missing_is_shown_by_its_newest_member() -> None
     clusters = [{"id": "c1", "topic": "sports", "lead": "dropped", "sources": 3, "items": ["a", "b"]}]
     assert on_screen(items, clusters, NOW) == ["b"]
     assert on_screen([], []) == []  # the clock defaults to now
+
+
+def test_the_politics_chip_gets_pictures_when_the_us_tab_is_full_of_other_stories(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(onscreen, "PAGE", 3)
+    monkeypatch.setattr(onscreen, "SECTION_ROWS", 0)
+    monkeypatch.setattr(onscreen, "SUB_ROWS", 0)
+    plain = [row(f"u{n}", "us", n) for n in range(1, 4)]  # newer than the politics stories: they fill the US tab's first page
+    politics = [row(f"p{n}", "us", 10 + n, "politics") for n in range(3)]
+    ids = on_screen([*plain, *politics], [], NOW)
+    assert {"p0", "p1", "p2"} <= set(ids)

@@ -79,6 +79,7 @@ LOCAL_SEARCH_NOISE_DOMAINS = frozenset(
         "tributearchive.com",  # obituary listings
         "facebook.com",  # a page's post, not a publisher
         "storymaps.arcgis.com",  # a map or project tracker page
+        "realtor.com",  # home listings and market blurbs, not local news
         "detroitnews.com",  # a Michigan paper: its "Lincolnshire Country Club" and "Crete" stories are not the Illinois places
     }
 )

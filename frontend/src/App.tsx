@@ -169,13 +169,13 @@ function TopicSection({ section, now, onAll, since }: { section: Pick<Section, '
 }
 
 /** A short strip inside another tab: a heading with "See all N", then the newest few stories. Chicago leads the Local tab (the lead
- * prop adds space below it) and Politics in US ends the US tab. Hidden when empty. */
+ * prop adds space below it) and US Politics ends the US tab. Hidden when empty. */
 const STRIP_ROWS = 3;
-function Strip({ label, color, list, route, now, lead }: { label: string; color: string; list: Story[]; route: string; now: Date; lead?: boolean }) {
+function Strip({ label, color, list, route, onAll, now, lead }: { label: string; color: string; list: Story[]; route?: string; onAll?: () => void; now: Date; lead?: boolean }) {
   if (list.length === 0) return null;
   return (
     <section class={lead ? 'tabstrip first' : 'tabstrip'} aria-label={label}>
-      <div class="grp sech"><i style={{ background: color }} />{label}<a class="all" href={route}>See all {list.length} ›</a></div>
+      <div class="grp sech"><i style={{ background: color }} />{label}{onAll ? <button type="button" class="all" onClick={onAll}>See all {list.length} ›</button> : <a class="all" href={route}>See all {list.length} ›</a>}</div>
       {list.slice(0, STRIP_ROWS).map((s) => <StoryRow key={s.item.id} s={s} now={now} hideTopic />)}
     </section>
   );
@@ -406,13 +406,13 @@ function DiscoveryScreen({ feed, loaded, failed, now, sub, shown, onMore, onOpen
   const all = useMemo(() => (feed ? stories(feed, 'all') : []), [feed]);
   const sportsAll = useMemo(() => (feed ? stories(feed, 'sports') : []), [feed]);
   const filmAll = useMemo(() => (feed ? stories(feed, 'entertainment') : []), [feed]);  // Browse has no film tiles now; this only sends an old bookmarked film link to the Films tab
-  const scienceAll = useMemo(() => (feed ? stories(feed, 'science') : []), [feed]);  // Browse-only: not in For you
+  const browseOnlyAll = useMemo(() => (feed ? [...stories(feed, 'science'), ...stories(feed, 'health'), ...stories(feed, 'opinion')] : []), [feed]);  // Browse-only (science, health, opinion): not in For you
   const onForYou = useMemo(() => (feed ? forYou(feed, all, now, hiddenSections, sectionOrder).seen : undefined), [feed, all, now, hiddenSections, sectionOrder]);  // Browse is "beyond your top stories": nothing For You already shows
-  const found = useMemo(() => discovery(all, now, scienceAll, onForYou), [all, scienceAll, now, onForYou]);
+  const found = useMemo(() => discovery(all, now, browseOnlyAll, onForYou), [all, browseOnlyAll, now, onForYou]);
   const inSub = useMemo(() => {
     if (!sub) return [];
-    return [...all, ...scienceAll].filter((s) => subtopicOf(s.item) === sub).sort((a, b) => b.item.published.localeCompare(a.item.published));  // newest first, as stories() does
-  }, [all, scienceAll, sub]);
+    return [...all, ...browseOnlyAll].filter((s) => subtopicOf(s.item) === sub).sort((a, b) => b.item.published.localeCompare(a.item.published));  // newest first, as stories() does
+  }, [all, browseOnlyAll, sub]);
   const lead = useMemo(() => leadOf(inSub), [inSub]);
   const rest = useMemo(() => mixSources(lead ? inSub.filter((s) => s !== lead) : inSub), [inSub, lead]);  // no long run from one publisher
   const buckets = useMemo(() => timeBuckets(rest.slice(0, shown), now), [rest, shown, now]);
@@ -1559,7 +1559,7 @@ export function App() {
   const full = useMemo(() => (feed && lead ? coverage(feed, lead) : []), [feed, lead]);
   const followed = useMemo(() => {
     if (!feed || topic !== 'all' || settings.following.length === 0) return [];
-    const pool = [...list, ...stories(feed, 'sports'), ...stories(feed, 'entertainment'), ...stories(feed, 'science')].sort((a, b) => b.item.published.localeCompare(a.item.published));
+    const pool = [...list, ...stories(feed, 'sports'), ...stories(feed, 'entertainment'), ...stories(feed, 'science'), ...stories(feed, 'health'), ...stories(feed, 'opinion')].sort((a, b) => b.item.published.localeCompare(a.item.published));
     return followGroups(settings.following, pool, new Set(lead ? [lead.item.id] : []));
   }, [feed, list, lead, topic, settings.following]);
   const today = dayKey(now);
@@ -1828,7 +1828,7 @@ export function App() {
         {topic === 'all' && <FollowingSection groups={followed} now={now} />}
         {topic !== 'all' && weather && <WeatherStrip weather={weather} stale={weatherStale} now={now} />}
         {topic === 'all' && grouped.map((g) => (
-          <TopicSection key={g.key} section={g} now={now} since={since} onAll={() => { if (g.route) { location.hash = g.route; return; } setTopic(g.topic); setShown(PAGE); window.scrollTo(0, 0); }} />
+          <TopicSection key={g.key} section={g} now={now} since={since} onAll={() => { if (g.route) { location.hash = g.route; return; } setTopic(g.view ?? g.topic); setShown(PAGE); window.scrollTo(0, 0); }} />
         ))}
         {topic !== 'all' && rest.slice(0, shown).map((s, n) => (
           <Fragment key={s.item.id}>
@@ -1836,7 +1836,7 @@ export function App() {
             <StoryRow s={s} now={now} />
           </Fragment>
         ))}
-        {topic === 'us' && <Strip label="Politics in US" color="#c0392b" list={politics} route="#/discovery/politics" now={now} />}
+        {topic === 'us' && <Strip label="US Politics" color="#c0392b" list={politics} onAll={() => { setTopic('politics'); setShown(PAGE); window.scrollTo(0, 0); }} now={now} />}
         {topic !== 'all' && rest.length > shown && (
           <div class="more"><button type="button" class="btn g" onClick={() => setShown((n) => n + PAGE)}>Show more</button></div>
         )}

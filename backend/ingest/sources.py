@@ -12,8 +12,8 @@ class Source:
     id: str
     name: str
     url: str
-    topic: str  # us | world | india | sports | tech | business | entertainment | science | local | chicago
-    subtopic: str | None = None  # a Browse tile: sports, tech or business ids, e.g. nfl, gadgets, science, bollywood
+    topic: str  # us | world | india | sports | tech | business | entertainment | science | health | opinion | local | chicago
+    subtopic: str | None = None  # a Browse tile: sports, tech or business ids, e.g. nfl, gadgets, science, opinion, bollywood
     enabled: bool = True
     metered: bool = False
     headline_only: bool = False  # Google News `site:` feeds: title, source and link, no summary
@@ -355,6 +355,15 @@ SOURCES: tuple[Source, ...] = (
     _s("bbc-science", "BBC News", "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", "science", "science"),
     _s("guardian-science", "The Guardian", "https://www.theguardian.com/science/rss", "science", "science"),
     _s("npr-science", "NPR", "https://feeds.npr.org/1007/rss.xml", "science", "science"),
+    # Health (Browse tile only)
+    _s("npr-health", "NPR", "https://feeds.npr.org/1128/rss.xml", "health", "health"),
+    _s("bbc-health", "BBC News", "https://feeds.bbci.co.uk/news/health/rss.xml", "health", "health"),
+    _s("guardian-health", "The Guardian", "https://www.theguardian.com/society/health/rss", "health", "health"),
+    _s("cbs-health", "CBS News", "https://www.cbsnews.com/latest/rss/health", "health", "health"),
+    # Opinion (Browse tile only)
+    _s("guardian-opinion", "The Guardian", "https://www.theguardian.com/us/commentisfree/rss", "opinion", "opinion"),
+    _s("npr-opinion", "NPR", "https://feeds.npr.org/1057/rss.xml", "opinion", "opinion"),
+    _s("thehill-opinion", "The Hill", "https://thehill.com/opinion/feed/", "opinion", "opinion"),
     # Technology
     _s("ars-gadgets", "Ars Technica", "https://feeds.arstechnica.com/arstechnica/gadgets", "tech", "gadgets"),
     _s("ars", "Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", "tech"),
