@@ -1,11 +1,12 @@
 import type { Cluster, Feed, Item, SourceStatus, Topic } from './types';
 
-/** What the home chips filter by: a topic, everything (`all`), or the AI view, which is the Technology stories about AI. */
-export type HomeView = Topic | 'all' | 'ai';
+/** What the home chips filter by: a topic, everything (`all`), the AI view (the Technology stories about AI), or Politics (the US stories tagged politics). */
+export type HomeView = Topic | 'all' | 'ai' | 'politics';
 
 export const TOPICS: { id: HomeView; label: string }[] = [
   { id: 'all', label: 'For you' },
   { id: 'us', label: 'US' },
+  { id: 'politics', label: 'Politics' },
   { id: 'world', label: 'World' },
   { id: 'india', label: 'India' },
   { id: 'tech', label: 'Technology' },
@@ -13,9 +14,9 @@ export const TOPICS: { id: HomeView; label: string }[] = [
   { id: 'business', label: 'Business' },
 ];
 
-/** Topics with a tab of their own (Local, Sports, Entertainment, Science): `stories(feed, 'all')` (For You) leaves them out. */
-const TAB_ONLY_TOPICS: ReadonlySet<string> = new Set(['local', 'sports', 'entertainment', 'science']);
-const LABELS = new Map<string, string>([...TOPICS.map((t) => [t.id, t.label] as const), ['local', 'Local'], ['sports', 'Sports'], ['entertainment', 'Entertainment'], ['science', 'Science'], ['chicago', 'Chicago']]);
+/** Topics with a tab of their own (Local, Sports, Entertainment) or only Browse (Science, Health, Opinion): `stories(feed, 'all')` (For You) leaves them out. */
+const TAB_ONLY_TOPICS: ReadonlySet<string> = new Set(['local', 'sports', 'entertainment', 'science', 'health', 'opinion']);
+const LABELS = new Map<string, string>([...TOPICS.map((t) => [t.id, t.label] as const), ['local', 'Local'], ['sports', 'Sports'], ['entertainment', 'Entertainment'], ['science', 'Science'], ['health', 'Health'], ['opinion', 'Opinion'], ['chicago', 'Chicago']]);
 const STALE_AFTER_MS = 3 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -144,8 +145,9 @@ export function isAi(item: Item): boolean {
 /** One story per cluster, newest first. The cluster's lead item stands for it; if the lead is missing, the newest member in
  * this topic does. A news tab (not `all`, not local or sports) lists only the clusters that belong to its topic, so a story is
  * in one tab only. Unclustered items stand alone.
- * `all` is every topic except the tab-only ones (local, sports, entertainment, science), which only their own topic returns. */
+ * `all` is every topic except the tab-only ones (local, sports, entertainment, science, health, opinion), which only their own topic returns. */
 export function stories(feed: Feed, topic: HomeView): Story[] {
+  if (topic === 'politics') return stories(feed, 'us').filter((s) => s.item.subtopic === 'politics');  // the US stories tagged politics
   if (topic === 'ai') {  // a story counts when any of its headlines is about AI, not only the lead's, which changes as sources rotate
     const aiClusters = new Set(feed.items.filter((i) => i.topic === 'tech' && i.cluster && isAi(i)).map((i) => i.cluster));
     return stories(feed, 'tech').filter((s) => isAi(s.item) || (s.cluster !== undefined && aiClusters.has(s.cluster.id)));
@@ -393,10 +395,10 @@ function withoutTop(list: Story[], top: Story | undefined): Story[] {
 /** The For You sections, in order. A section is a topic, or one sub-topic of a topic (US Politics); a topic's own section leaves out
  * a sub-topic that has a section of its own (`except`, owned by the section `exceptBy`), so no story shows twice; when that section is hidden the
  * stories fall back into the topic's own section instead of disappearing. */
-export interface SectionDef { key: string; topic: Topic; color: string; label?: string; sub?: string; except?: string; exceptBy?: string; route?: string }
+export interface SectionDef { key: string; topic: Topic; color: string; label?: string; sub?: string; except?: string; exceptBy?: string; route?: string; view?: HomeView }
 export const SECTION_TOPICS: SectionDef[] = [
   { key: 'us', topic: 'us', color: '#5b86c9', except: 'politics', exceptBy: 'us-politics' },
-  { key: 'us-politics', topic: 'us', color: '#c0392b', label: 'US Politics', sub: 'politics', route: '#/discovery/politics' },
+  { key: 'us-politics', topic: 'us', color: '#c0392b', label: 'US Politics', sub: 'politics', view: 'politics' },
   { key: 'chicago', topic: 'chicago', color: '#1f8a70', route: '#/discovery/chicago' },
   { key: 'world', topic: 'world', color: '#3fb6a8' },
   { key: 'india', topic: 'india', color: '#e0a53f' },
@@ -436,6 +438,7 @@ export function movedKey(keys: string[], key: string, by: -1 | 1): string[] {
 export interface Section {
   key: string;
   topic: Topic;
+  view?: HomeView;  // the chip "See all" opens when it is not the section's topic (US Politics: the Politics chip)
   route?: string;  // where "See all" goes when the section has no tab of its own (US Politics, Chicago)
   label: string;
   color: string;
@@ -471,12 +474,12 @@ export function sections(list: Story[], top: Story | undefined, hidden: string[]
   const rest = withoutTop(list, top);
   const defs = orderedKeys(order).flatMap((k) => SECTION_TOPICS.filter((d) => d.key === k && !hidden.includes(k)));
   const shown = new Set(defs.map((d) => d.key));
-  return defs.flatMap(({ key, topic, color, label, sub, except, exceptBy, route }) => {
+  return defs.flatMap(({ key, topic, color, label, sub, except, exceptBy, route, view }) => {
     const leftOut = except !== undefined && (exceptBy === undefined || shown.has(exceptBy));  // its sub-topic has a section of its own on screen
     const here = rest.filter((s) => s.item.topic === topic && (sub === undefined || s.item.subtopic === sub) && !(leftOut && s.item.subtopic === except));
     const [lead, ...more] = pickDistinct(here, seen);
     if (!lead) return [];
-    return [{ key, topic, route, label: label ?? topicLabel(topic), color, lead, more, total: here.length }];
+    return [{ key, topic, route, view, label: label ?? topicLabel(topic), color, lead, more, total: here.length }];
   });
 }
 
@@ -521,7 +524,7 @@ export function parseRoute(hash: string): Route {
   return m[1] === 'story' ? { kind: 'story', id: m[2] } : { kind: 'read', id: m[2] };
 }
 
-const SUBTOPIC_LABELS: Record<string, string> = { nfl: 'NFL', world: 'World News', gadgets: 'Technology', science: 'Science and Space', bollywood: 'Bollywood', south: 'South Cinema', hollywood: 'Hollywood', politics: 'US Politics', chicago: 'Chicago' };
+const SUBTOPIC_LABELS: Record<string, string> = { nfl: 'NFL', world: 'World News', gadgets: 'Gadgets', science: 'Science and Space', health: 'Health', opinion: 'Opinion', bollywood: 'Bollywood', south: 'South Cinema', hollywood: 'Hollywood', politics: 'US Politics', chicago: 'Chicago' };
 
 /** A sub-topic id ("cricket") as a title ("Cricket"). */
 export function subtopicLabel(id: string): string {
@@ -543,9 +546,9 @@ export interface Corner {
 }
 
 export const DISCOVERY_PER_SECTION = 5;
-/** The Browse "Corners of the feed", in this order: World News, Technology, Science and Space, US Politics. Fixed, not the most recently active:
- * the other topics have a tab, a For You section or a strip of their own. A tile with no stories is left out. */
-export const CORNER_ROUTES = ['#/discovery/world', '#/discovery/gadgets', '#/discovery/science', '#/discovery/politics'] as const;
+/** The Browse "Corners of the feed", in this order: Gadgets, Science and Space, Opinion, Health. Fixed, not the most recently active:
+ * the other topics have a tab, a chip (Politics, Technology), a For You section or a strip of their own. A tile with no stories is left out. */
+export const CORNER_ROUTES = ['#/discovery/gadgets', '#/discovery/science', '#/discovery/opinion', '#/discovery/health'] as const;
 
 const JUST_IN_PER_SOURCE = 2;  // so one outlet's burst cannot fill "Just in"
 
@@ -554,7 +557,7 @@ const JUST_IN_PER_SOURCE = 2;  // so one outlet's burst cannot fill "Just in"
  * - justIn: the newest stories from the last day not already above, at most JUST_IN_PER_SOURCE from one source
  *   Both leave out what For You shows (`onForYou`, from `forYou`); without it, only the top story is left out.
  * - corners: the four fixed sub-topics (CORNER_ROUTES), each with its newest story and its story count. These use every story
- *   in the feed (any age, top story included; `extraList` adds the Browse-only science stories, which are not in `list`), so a tile's count
+ *   in the feed (any age, top story included; `extraList` adds the Browse-only science, health and opinion stories, which are not in `list`), so a tile's count
  *   matches the list it opens. */
 export function discovery(list: Story[], now: Date, extraList: Story[] = [], onForYou?: Seen): { widely: Story[]; justIn: Story[]; corners: Corner[] } {
   const rest = recentOnly(onForYou ? list : withoutTop(list, topStory(list, now)), now);

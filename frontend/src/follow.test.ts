@@ -38,7 +38,7 @@ describe('follow keys', () => {
   });
 
   it('labels a topic by its title and a keyword by its first word', () => {
-    expect(followLabel({ kind: 'topic', id: 'gadgets' })).toBe('Technology');
+    expect(followLabel({ kind: 'topic', id: 'gadgets' })).toBe('Gadgets');
     expect(followLabel({ kind: 'keyword', words: ['US election', 'midterms'], skip: [] })).toBe('US election');
   });
 });
@@ -55,7 +55,7 @@ describe('followGroups', () => {
 
   it('groups a followed topic by its sub-topic, with the route of its list', () => {
     const [g] = followGroups([topicKey('gadgets'), topicKey('nfl'), topicKey('world')], pool);
-    expect(g).toMatchObject({ label: 'Technology', total: 1, route: '#/discovery/gadgets' });
+    expect(g).toMatchObject({ label: 'Gadgets', total: 1, route: '#/discovery/gadgets' });
     const all = followGroups([topicKey('nfl'), topicKey('world')], pool);
     expect(all.map((x) => [x.label, x.route])).toEqual([['NFL', '#/sports/nfl'], ['World News', '#/discovery/world']]);
   });
@@ -102,7 +102,7 @@ describe('followGroups', () => {
 
   it('never shows a story twice, nor one in skip, and leaves out a follow with nothing new', () => {
     const groups = followGroups(['kw:election', 'kw:polls', topicKey('gadgets')], pool, new Set(['t1']));
-    expect(groups.map((g) => g.label)).toEqual(['election']);  // polls' only match was shown above; Technology's only story is skipped
+    expect(groups.map((g) => g.label)).toEqual(['election']);  // polls' only match was shown above; Gadgets' only story is skipped
   });
 
   it('skips unreadable keys', () => {
