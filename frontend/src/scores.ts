@@ -134,7 +134,7 @@ export function parseScores(value: unknown): Scores | undefined {
     nfl: byState(keep(list(v.nfl), game)),
     tennis: byState(keep(list(v.tennis), match)),
     cricket: keep(list(v.cricket), cricket).sort((a, b) => Number(b.live) - Number(a.live)),
-    down: (['nfl', 'tennis', 'cricket'] as const).filter((k) => !readable(v[k])),
+    down: (['nfl', 'cricket', 'tennis'] as const).filter((k) => !readable(v[k])),
   };
 }
 
