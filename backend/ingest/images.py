@@ -256,6 +256,7 @@ def _fetch_one(url: str) -> tuple[bytes, str]:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/jpeg,image/png,image/webp"})  # noqa: S310  (https checked above)
     deadline = time.monotonic() + DEADLINE_SECONDS
     body = bytearray()
+    expected: object = None
     try:
         with _OPENER.open(request, timeout=TIMEOUT_SECONDS) as response:
             while chunk := response.read(8192):
@@ -264,11 +265,16 @@ def _fetch_one(url: str) -> tuple[bytes, str]:
                     raise ImageError("image is larger than the size cap")
                 if time.monotonic() > deadline:
                     raise ImageError("image is too slow")
+            expected = getattr(response, "headers", None) and response.headers.get("Content-Length")
     except (OSError, http.client.HTTPException) as exc:
         raise ImageError(f"fetch failed: {type(exc).__name__}") from exc
+    if isinstance(expected, str) and expected.isdigit() and int(expected) != len(body):
+        raise ImageError("image download was cut short")  # http.client can end a fixed-length body early without an error
     ext = sniff(bytes(body))
     if ext is None:
         raise ImageError("not a JPEG, PNG or WebP image")
+    if ext == "jpg" and b"\xff\xd9" not in body[-64:]:
+        raise ImageError("JPEG has no end marker: it was cut short")  # a cut-off JPEG shows its top strip and a blank rest
     if len(body) < MIN_BYTES:
         raise ImageError("image is too small to be a story picture")
     return bytes(body), ext
