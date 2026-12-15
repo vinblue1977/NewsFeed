@@ -1885,6 +1885,20 @@ def test_the_espn_tennis_feed_skips_pickleball() -> None:
     assert [i["title"] for i in items] == ["Keys opts to sit out the Australian Open"]
 
 
+def test_the_espn_tennis_feed_skips_spanish_stories() -> None:
+    from ingest.sources import SOURCES
+
+    feed = next(s for s in SOURCES if s.id == "espn-tennis")
+    docs = {
+        feed.url: rss(
+            ("Alcaraz jugará el Barcelona Open 2027", "https://www.espn.com/tenis/nota/_/id/1/alcaraz", "", POLITICS_WHEN),
+            ("Cruz Hewitt gets Australian Open wild card", "https://www.espn.com/tennis/story/_/id/2/cruz", "", POLITICS_WHEN),
+        )
+    }
+    items, _ = collect([feed], now=NOW, fetcher=docs.__getitem__)
+    assert [i["title"] for i in items] == ["Cruz Hewitt gets Australian Open wild card"]
+
+
 def test_a_games_season_patch_and_a_gaming_story_stay_in_tech() -> None:
     docs = {
         "https://a.example/t": rss(
