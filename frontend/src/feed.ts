@@ -615,6 +615,9 @@ export function inOrder(subs: string[], order: string[]): string[] {
   return [...subs].sort((a, b) => rank(a) - rank(b));
 }
 
+/** The Sports tab's order, always: NFL, Cricket, Tennis. */
+export const SPORTS_ORDER = ['nfl', 'cricket', 'tennis'];
+
 export interface SportSection {
   sub: string;
   label: string;
@@ -629,7 +632,7 @@ const SPORT_COLORS = new Map<string, string>([['nfl', '#5b86c9'], ['cricket', '#
 /** The Sports tab's sections, one per sport: the story with a picture leads, then up to two more, most stories first. A story
  * without a sub-topic is left out. */
 export function sportSections(list: Story[]): SportSection[] {
-  return subtopicsOf(list).flatMap((sub) => {
+  return inOrder(subtopicsOf(list), SPORTS_ORDER).flatMap((sub) => {
     const here = list.filter((s) => s.item.subtopic === sub);
     const lead = here.find((s) => leadPicture(s.item)) ?? here[0];
     if (!lead) return [];
