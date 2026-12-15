@@ -9,7 +9,8 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-TAB_ONLY = frozenset({"local", "sports", "entertainment", "science"})  # feed.ts TAB_ONLY_TOPICS: not in For you
+# feed.ts TAB_ONLY_TOPICS: not in For you
+TAB_ONLY = frozenset({"local", "sports", "entertainment", "science", "health", "opinion"})
 NEWS_TABS = ("us", "world", "india", "tech", "business")  # feed.ts TOPICS: the topic tabs on the home screen
 PAGE = 30  # App.tsx PAGE: rows of a topic tab and of Local before "Show more"; every row shows a thumbnail
 SECTION_ROWS = 6  # feed.ts PER_SECTION (3) per For you, Sports or Entertainment section, with spares for passed-over duplicates
@@ -117,9 +118,12 @@ def on_screen(items: list[dict[str, Any]], clusters: list[dict[str, Any]], now: 
     tops = [
         stories[0][0] for stories in tabs.values() if stories
     ]  # each tab opens with its newest story (or a widely covered one)
-    browse = [*every, *tabs["science"]]  # Browse's sub-topic lists: every For you story and the science ones
+    # Browse's lists: every For you story plus the Browse-only topics
+    browse = [*every, *tabs["science"], *tabs["health"], *tabs["opinion"]]
     lists = [
         *(item for t in (*NEWS_TABS, "local") for item, _ in tabs[t][:PAGE]),
+        # the Politics chip: a page of the US politics stories
+        *_newest(tabs["us"], lambda i: i.get("subtopic") == "politics", PAGE),
         *(
             item
             for sub in dict.fromkeys(_sub(i) for i, _ in browse if _sub(i))

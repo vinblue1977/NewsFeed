@@ -2027,12 +2027,13 @@ def test_pages_from_never_news_domains_are_dropped_from_local_searches_only() ->
         "https://t.example/f": feed("tributearchive.com"),
         "https://u.example/f": feed("flowrestling.org"),
         "https://v.example/f": feed("storymaps.arcgis.com"),
+        "https://y.example/f": feed("www.realtor.com"),
         "https://w.example/f": feed("www.facebook.com"),
         "https://x.example/f": feed("notfacebook.com"),
     }
-    searches = [Source(k, k, f"https://{k}.example/f", "local", trusted=True, vetted=True) for k in "stuv"]
+    searches = [Source(k, k, f"https://{k}.example/f", "local", trusted=True, vetted=True) for k in "stuvy"]
     items, status = collect(searches, ["Alpha"], now=NOW, fetcher=docs.__getitem__)
-    assert items == [] and all(status[k]["filtered"] == 1 for k in "stuv")
+    assert items == [] and all(status[k]["filtered"] == 1 for k in "stuvy")
     official = Source("w", "w", "https://w.example/f", "local", trusted=True)  # an official feed may link its own Facebook page
     items, _ = collect([official], [], now=NOW, fetcher=docs.__getitem__)
     assert len(items) == 1
