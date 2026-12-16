@@ -126,6 +126,7 @@ export interface Story {
   cluster: Cluster | undefined;
   sources: number;
   outlets?: string[];  // the distinct sources present for a clustered story, the lead's first
+  ai?: true;  // a Technology story about AI: its lead headline, or any headline in its cluster, is (set by `stories`; the AI chip lists these)
 }
 
 /** The distinct sources among a cluster's members, the lead item's source first. */
@@ -145,21 +146,28 @@ export function isAi(item: Item): boolean {
 /** One story per cluster, newest first. The cluster's lead item stands for it; if the lead is missing, the newest member in
  * this topic does. A news tab (not `all`, not local or sports) lists only the clusters that belong to its topic, so a story is
  * in one tab only. Unclustered items stand alone. The US topic is split in two: `us` leaves out the stories tagged politics, which
- * `politics` returns, so no story is in both chips. `tech` leaves out the gadget-tagged ones (Browse's Gadgets tile); `ai` still sees them.
+ * `politics` returns, so no story is in both chips. `tech` leaves out the gadget-tagged ones (Browse's Gadgets tile) and the AI ones (the AI chip), which `ai` lists, gadget-tagged or not.
  * `all` is every topic except the tab-only ones (local, sports, entertainment, science, health, opinion), which only their own topic returns. */
 export function stories(feed: Feed, topic: HomeView): Story[] {
   // US and Politics split the US topic between them, so a story is in one chip only (For you's US and US Politics sections do the same)
   if (topic === 'politics') return collect(feed, 'us').filter((s) => s.item.subtopic === 'politics');
   if (topic === 'us') return collect(feed, 'us').filter((s) => s.item.subtopic !== 'politics');
-  if (topic === 'tech') return collect(feed, 'tech').filter((s) => s.item.subtopic !== 'gadgets');  // gadget news lives in Browse's Gadgets tile
+  // Technology, AI and Gadgets split the tech topic: Technology is neither (AI stories are in the AI chip, gadget news in Browse's Gadgets tile)
+  if (topic === 'tech') return collect(feed, 'tech').filter((s) => s.item.subtopic !== 'gadgets' && !s.ai);
+  if (topic === 'ai') return collect(feed, 'tech').filter((s) => s.ai);  // every AI story, gadget-tagged ones too
   return collect(feed, topic);
 }
 
 function collect(feed: Feed, topic: HomeView): Story[] {
-  if (topic === 'ai') {  // a story counts when any of its headlines is about AI, not only the lead's, which changes as sources rotate
+  const out = collectStories(feed, topic);
+  if (topic === 'tech' || topic === 'all') {  // a story counts as AI when any of its headlines is, not only the lead's, which changes as sources rotate
     const aiClusters = new Set(feed.items.filter((i) => i.topic === 'tech' && i.cluster && isAi(i)).map((i) => i.cluster));
-    return collect(feed, 'tech').filter((s) => isAi(s.item) || (s.cluster !== undefined && aiClusters.has(s.cluster.id)));  // every Technology story, gadget-tagged ones too
+    for (const s of out) if (s.item.topic === 'tech' && (isAi(s.item) || (s.cluster !== undefined && aiClusters.has(s.cluster.id)))) s.ai = true;
   }
+  return out;
+}
+
+function collectStories(feed: Feed, topic: HomeView): Story[] {
   const wanted = (i: Item) => (topic === 'all' ? !TAB_ONLY_TOPICS.has(i.topic) : i.topic === topic);
   const members = new Map<string, Item[]>();
   const loose: Item[] = [];
@@ -403,14 +411,14 @@ function withoutTop(list: Story[], top: Story | undefined): Story[] {
 /** The For You sections, in order. A section is a topic, or one sub-topic of a topic (US Politics); a topic's own section leaves out
  * a sub-topic that has a section of its own (`except`, owned by the section `exceptBy`), so no story shows twice (with no `exceptBy`, the sub-topic is always left out: its stories live in a Browse tile); when that section is hidden the
  * stories fall back into the topic's own section instead of disappearing. */
-export interface SectionDef { key: string; topic: Topic; color: string; label?: string; sub?: string; except?: string; exceptBy?: string; route?: string; view?: HomeView }
+export interface SectionDef { key: string; topic: Topic; color: string; label?: string; sub?: string; except?: string; exceptBy?: string; exceptAi?: boolean; route?: string; view?: HomeView }
 export const SECTION_TOPICS: SectionDef[] = [
   { key: 'us', topic: 'us', color: '#5b86c9', except: 'politics', exceptBy: 'us-politics' },
   { key: 'us-politics', topic: 'us', color: '#c0392b', label: 'US Politics', sub: 'politics', view: 'politics' },
   { key: 'chicago', topic: 'chicago', color: '#1f8a70', route: '#/discovery/chicago' },
   { key: 'world', topic: 'world', color: '#3fb6a8' },
   { key: 'india', topic: 'india', color: '#e0a53f' },
-  { key: 'tech', topic: 'tech', color: '#8a6fe0', except: 'gadgets' },  // gadget news is in Browse's Gadgets tile, not here
+  { key: 'tech', topic: 'tech', color: '#8a6fe0', except: 'gadgets', exceptAi: true },  // gadget news is in Browse's Gadgets tile and AI news in the AI chip, not here
   { key: 'business', topic: 'business', color: '#c97aa8' },
 ];
 export const PER_SECTION = 3;  // the lead plus two more
@@ -482,9 +490,9 @@ export function sections(list: Story[], top: Story | undefined, hidden: string[]
   const rest = withoutTop(list, top);
   const defs = orderedKeys(order).flatMap((k) => SECTION_TOPICS.filter((d) => d.key === k && !hidden.includes(k)));
   const shown = new Set(defs.map((d) => d.key));
-  return defs.flatMap(({ key, topic, color, label, sub, except, exceptBy, route, view }) => {
+  return defs.flatMap(({ key, topic, color, label, sub, except, exceptBy, exceptAi, route, view }) => {
     const leftOut = except !== undefined && (exceptBy === undefined || shown.has(exceptBy));  // its sub-topic has a section of its own on screen
-    const here = rest.filter((s) => s.item.topic === topic && (sub === undefined || s.item.subtopic === sub) && !(leftOut && s.item.subtopic === except));
+    const here = rest.filter((s) => s.item.topic === topic && (sub === undefined || s.item.subtopic === sub) && !(leftOut && s.item.subtopic === except) && !(exceptAi && s.ai));
     const [lead, ...more] = pickDistinct(here, seen);
     if (!lead) return [];
     return [{ key, topic, route, view, label: label ?? topicLabel(topic), color, lead, more, total: here.length }];

@@ -5,6 +5,7 @@ sections, the first page of each topic tab, Local, and the Sports, Entertainment
 these is reached only by scrolling past a page or two, and is shown without a picture. A story whose picture is already
 stored keeps it wherever it shows."""
 
+import re
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -26,6 +27,20 @@ SECTIONS: tuple[tuple[str, str | None, str | None], ...] = (
     ("tech", None, "gadgets"),
     ("business", None, None),
 )
+
+# feed.ts AI_CASED and AI_WORDS: a headline about AI (the AI chip lists these; the Technology chip and section leave them out)
+_AI_CASED = re.compile(r"\b(?:AI|A\.I\.|LLMs?|GPT-?\d[\w.]*|xAI|AGI|Claude|Gemini|Grok|Copilot|Perplexity)\b")
+_AI_WORDS = re.compile(
+    r"\b(?:artificial intelligence|machine learning|deep learning|neural net(?:work)?s?|generative|agentic|chatbots?|chatgpt"
+    r"|openai|anthropic|deepmind|nano banana|hugging ?face)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_ai(item: dict[str, Any]) -> bool:
+    title = str(item.get("title", ""))
+    return bool(_AI_CASED.search(title) or _AI_WORDS.search(title))
+
 
 Story = tuple[dict[str, Any], int]  # (the item that stands for the story, how many sources cover it)
 
@@ -93,6 +108,12 @@ def on_screen(items: list[dict[str, Any]], clusters: list[dict[str, Any]], now: 
     now = now or datetime.now(UTC)
     every = _stories(items, clusters, lambda i: i.get("topic") not in TAB_ONLY, lambda c: c.get("topic") not in TAB_ONLY)
     tabs = {t: _topic(items, clusters, t) for t in (*NEWS_TABS, *sorted(TAB_ONLY))}
+    # As in the app, a story counts as AI when any headline in its cluster is about AI, not only the lead's (which rotates)
+    ai_clusters = {i["cluster"] for i in items if i.get("topic") == "tech" and i.get("cluster") and _is_ai(i)}
+
+    def is_ai(item: dict[str, Any]) -> bool:
+        return _is_ai(item) or bool(item.get("cluster") and item["cluster"] in ai_clusters)
+
     widely = sorted(
         (
             item
@@ -106,7 +127,10 @@ def on_screen(items: list[dict[str, Any]], clusters: list[dict[str, Any]], now: 
         _newest(
             every,
             lambda i, t=t, s=s, x=x: (
-                i.get("topic") == t and (s is None or i.get("subtopic") == s) and (x is None or i.get("subtopic") != x)
+                i.get("topic") == t
+                and (s is None or i.get("subtopic") == s)
+                and (x is None or i.get("subtopic") != x)
+                and not (t == "tech" and is_ai(i))  # AI stories are in the AI chip, not the Technology section
             ),
             SECTION_ROWS,
         )
@@ -116,14 +140,19 @@ def on_screen(items: list[dict[str, Any]], clusters: list[dict[str, Any]], now: 
         subs = dict.fromkeys(i.get("subtopic") for i, _ in tabs[tab] if i.get("subtopic"))
         sections += [_newest(tabs[tab], lambda i, s=s: i.get("subtopic") == s, SECTION_ROWS) for s in subs]
     gadgets = [s for s in tabs["tech"] if s[0].get("subtopic") == "gadgets"]  # Browse's Gadgets tile, not the Technology chip
-    shown = {**tabs, "tech": [s for s in tabs["tech"] if s[0].get("subtopic") != "gadgets"]}  # what each chip really lists
+    # what each chip really lists: Technology is neither gadgets nor AI, and the AI chip has its own first page
+    shown = {
+        **tabs,
+        "tech": [s for s in tabs["tech"] if s[0].get("subtopic") != "gadgets" and not is_ai(s[0])],
+        "ai": [s for s in tabs["tech"] if is_ai(s[0])],
+    }
     tops = [
         stories[0][0] for stories in shown.values() if stories
     ]  # each tab opens with its newest story (or a widely covered one)
     # Browse's lists: every For you story plus the Browse-only topics
     browse = [*every, *tabs["science"], *tabs["health"], *tabs["opinion"]]
     lists = [
-        *(item for t in (*NEWS_TABS, "local") for item, _ in shown[t][:PAGE]),
+        *(item for t in (*NEWS_TABS, "ai", "local") for item, _ in shown[t][:PAGE]),
         # the Politics chip and Browse's Gadgets tile: a page of each
         *_newest(tabs["us"], lambda i: i.get("subtopic") == "politics", PAGE),
         *(item for item, _ in gadgets[:PAGE]),
