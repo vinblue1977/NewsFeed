@@ -840,6 +840,22 @@ describe('Politics view', () => {
   });
 });
 
+describe('Technology without gadgets', () => {
+  const t = (id: string, title: string, subtopic?: string): Item => ({ id, title, url: 'https://x.test/' + id, summary: '', published: '2026-11-16T10:00:00Z', source: 's' + id, topic: 'tech', ...(subtopic ? { subtopic } : {}) });
+  const feed = { generated: '2026-11-16T11:00:00Z', items: [t('a', 'Chip maker raises $2B'), t('g', 'Best TV deals this week', 'gadgets'), t('h', 'OpenAI ships a new model'), t('i', 'Phone gets an AI camera mode', 'gadgets')], clusters: [], sources: {} } as unknown as Feed;
+  it('keeps gadget-tagged stories out of the Technology chip but not out of For you or the AI view', () => {
+    expect(stories(feed, 'tech').map((s) => s.item.id).sort()).toEqual(['a', 'h']);
+    expect(stories(feed, 'all').map((s) => s.item.id).sort()).toEqual(['a', 'g', 'h', 'i']);  // Browse's Gadgets tile reads from here
+    expect(stories(feed, 'ai').map((s) => s.item.id).sort()).toEqual(['h', 'i']);  // an AI story is an AI story, gadget or not
+  });
+  it('leaves gadgets out of the For you Technology section', () => {
+    const out = sections(stories(feed, 'all'), undefined);
+    const tech = out.find((x) => x.key === 'tech');
+    expect(tech?.total).toBe(2);
+    expect([tech?.lead, ...(tech?.more ?? [])].map((x) => x?.item.id).sort()).toEqual(['a', 'h']);
+  });
+});
+
 describe('AI view', () => {
   const item = (id: string, title: string, topic: Item['topic'] = 'tech'): Item => ({ id, title, url: 'https://x.test/' + id, summary: '', published: '2026-11-16T10:00:00Z', source: 's', topic });
 

@@ -145,19 +145,20 @@ export function isAi(item: Item): boolean {
 /** One story per cluster, newest first. The cluster's lead item stands for it; if the lead is missing, the newest member in
  * this topic does. A news tab (not `all`, not local or sports) lists only the clusters that belong to its topic, so a story is
  * in one tab only. Unclustered items stand alone. The US topic is split in two: `us` leaves out the stories tagged politics, which
- * `politics` returns, so no story is in both chips.
+ * `politics` returns, so no story is in both chips. `tech` leaves out the gadget-tagged ones (Browse's Gadgets tile); `ai` still sees them.
  * `all` is every topic except the tab-only ones (local, sports, entertainment, science, health, opinion), which only their own topic returns. */
 export function stories(feed: Feed, topic: HomeView): Story[] {
   // US and Politics split the US topic between them, so a story is in one chip only (For you's US and US Politics sections do the same)
   if (topic === 'politics') return collect(feed, 'us').filter((s) => s.item.subtopic === 'politics');
   if (topic === 'us') return collect(feed, 'us').filter((s) => s.item.subtopic !== 'politics');
+  if (topic === 'tech') return collect(feed, 'tech').filter((s) => s.item.subtopic !== 'gadgets');  // gadget news lives in Browse's Gadgets tile
   return collect(feed, topic);
 }
 
 function collect(feed: Feed, topic: HomeView): Story[] {
   if (topic === 'ai') {  // a story counts when any of its headlines is about AI, not only the lead's, which changes as sources rotate
     const aiClusters = new Set(feed.items.filter((i) => i.topic === 'tech' && i.cluster && isAi(i)).map((i) => i.cluster));
-    return stories(feed, 'tech').filter((s) => isAi(s.item) || (s.cluster !== undefined && aiClusters.has(s.cluster.id)));
+    return collect(feed, 'tech').filter((s) => isAi(s.item) || (s.cluster !== undefined && aiClusters.has(s.cluster.id)));  // every Technology story, gadget-tagged ones too
   }
   const wanted = (i: Item) => (topic === 'all' ? !TAB_ONLY_TOPICS.has(i.topic) : i.topic === topic);
   const members = new Map<string, Item[]>();
@@ -400,7 +401,7 @@ function withoutTop(list: Story[], top: Story | undefined): Story[] {
 }
 
 /** The For You sections, in order. A section is a topic, or one sub-topic of a topic (US Politics); a topic's own section leaves out
- * a sub-topic that has a section of its own (`except`, owned by the section `exceptBy`), so no story shows twice; when that section is hidden the
+ * a sub-topic that has a section of its own (`except`, owned by the section `exceptBy`), so no story shows twice (with no `exceptBy`, the sub-topic is always left out: its stories live in a Browse tile); when that section is hidden the
  * stories fall back into the topic's own section instead of disappearing. */
 export interface SectionDef { key: string; topic: Topic; color: string; label?: string; sub?: string; except?: string; exceptBy?: string; route?: string; view?: HomeView }
 export const SECTION_TOPICS: SectionDef[] = [
@@ -409,7 +410,7 @@ export const SECTION_TOPICS: SectionDef[] = [
   { key: 'chicago', topic: 'chicago', color: '#1f8a70', route: '#/discovery/chicago' },
   { key: 'world', topic: 'world', color: '#3fb6a8' },
   { key: 'india', topic: 'india', color: '#e0a53f' },
-  { key: 'tech', topic: 'tech', color: '#8a6fe0' },
+  { key: 'tech', topic: 'tech', color: '#8a6fe0', except: 'gadgets' },  // gadget news is in Browse's Gadgets tile, not here
   { key: 'business', topic: 'business', color: '#c97aa8' },
 ];
 export const PER_SECTION = 3;  // the lead plus two more
