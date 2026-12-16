@@ -106,7 +106,7 @@ def test_gadgets_get_a_page_of_pictures_and_stay_out_of_the_technology_section(m
     assert ("tech", None, "gadgets") in onscreen.SECTIONS  # the Technology section leaves gadgets out
 
 
-def test_the_technology_chip_gets_its_own_top_story_and_first_page_when_gadgets_are_newer(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_technology_chip_gets_its_own_first_page_when_gadgets_are_newer(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(onscreen, "PAGE", 2)
     monkeypatch.setattr(onscreen, "SUB_ROWS", 0)
     monkeypatch.setattr(onscreen, "SECTION_ROWS", 0)
