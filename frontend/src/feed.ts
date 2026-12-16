@@ -695,6 +695,17 @@ export function storyPage(feed: Feed, clusterId: string, relatedLimit = 3): Stor
   if (!cluster) return undefined;
   const items = feed.items.filter((i) => i.cluster === clusterId).sort((a, b) => b.published.localeCompare(a.published));
   if (items.length === 0) return undefined;
-  const related = collect(feed, cluster.topic).filter((s) => s.cluster?.id !== clusterId).slice(0, relatedLimit);
+  const pool = collect(feed, cluster.topic).filter((s) => s.cluster?.id !== clusterId);
+  const mine = collect(feed, cluster.topic).find((s) => s.cluster?.id === clusterId);
+  const same = pool.filter((s) => !mine || chipOf(s) === chipOf(mine));
+  const related = [...same, ...pool.filter((s) => !same.includes(s))].slice(0, relatedLimit);  // the story's own chip first, then the rest of the topic if it is small
   return { cluster, items, sources: new Set(items.map((i) => i.source)).size, related };
+}
+
+/** Which chip a story is listed in, so a story's related stories come from its own chip first: a politics story gets politics stories, a
+ * US news story gets the rest of US; a Technology story is in Technology, AI or Gadgets (a gadget-tagged AI story is in AI). */
+function chipOf(s: Story): string {
+  if (s.item.topic === 'us') return s.item.subtopic === 'politics' ? 'politics' : 'us';
+  if (s.item.topic === 'tech') return s.ai ? 'ai' : s.item.subtopic === 'gadgets' ? 'gadgets' : 'tech';
+  return s.item.topic;
 }

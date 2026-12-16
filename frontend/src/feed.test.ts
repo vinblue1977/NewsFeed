@@ -175,18 +175,55 @@ describe('feed helpers', () => {
     expect(storyPage({ ...feed, items: [] }, 'c1')).toBeUndefined();
   });
 
-  it('takes related stories from the whole US topic, politics included, whichever chip the story is in', () => {
+  it('takes related stories from the same chip as the story first, then fills from the rest of the topic', () => {
     const us: Feed = {
       generated: '2026-11-13T11:50:00+00:00',
       items: [
         item('p1', { cluster: 'cp', subtopic: 'politics' }), item('p2', { cluster: 'cp', subtopic: 'politics', source: 'Sp2' }),
         item('q', { subtopic: 'politics', published: '2026-11-13T10:00:00+00:00' }), item('n', { published: '2026-11-13T09:00:00+00:00' }),
+        item('m', { cluster: 'cn', published: '2026-11-13T08:00:00+00:00' }), item('m2', { cluster: 'cn', source: 'Sm2', published: '2026-11-13T08:30:00+00:00' }),
       ],
-      clusters: [{ id: 'cp', title: 'p', topic: 'us', lead: 'p1', published: '', sources: 2, items: ['p1', 'p2'] }],
+      clusters: [
+        { id: 'cp', title: 'p', topic: 'us', lead: 'p1', published: '', sources: 2, items: ['p1', 'p2'] },
+        { id: 'cn', title: 'n', topic: 'us', lead: 'm2', published: '', sources: 2, items: ['m', 'm2'] },
+      ],
     };
-    expect(storyPage(us, 'cp')?.related.map((s) => s.item.id)).toEqual(['q', 'n']);
+    expect(storyPage(us, 'cp', 1)?.related.map((s) => s.item.id)).toEqual(['q']);  // a politics story: politics first
+    expect(storyPage(us, 'cn', 1)?.related.map((s) => s.item.id)).toEqual(['n']);  // a US news story: the rest of US, not politics
+    expect(storyPage(us, 'cp')?.related.map((s) => s.item.id)).toEqual(['q', 'n', 'm2']);  // only one more politics story, so the page fills up from US
     expect(stories(us, 'politics').map((s) => s.item.id).sort()).toEqual(['p1', 'q']);  // a clustered story counts once, by its lead
-    expect(stories(us, 'us').map((s) => s.item.id)).toEqual(['n']);
+    expect(stories(us, 'us').map((s) => s.item.id).sort()).toEqual(['m2', 'n']);
+  });
+
+  it('keeps related Technology stories in the same chip: AI with AI, gadgets with gadgets, the rest with the rest', () => {
+    const tech = (id: string, title: string, over: Partial<Item> = {}): Item => item(id, { topic: 'tech', title, published: '2026-11-13T09:00:00+00:00', ...over });
+    const feed2: Feed = {
+      generated: '2026-11-13T11:50:00+00:00',
+      items: [
+        tech('a1', 'OpenAI ships a model', { cluster: 'ca', source: 'Sa1' }), tech('a2', 'Claude gets memory', { cluster: 'ca', source: 'Sa2' }),
+        tech('a3', 'AI in your pocket', { subtopic: 'gadgets' }), tech('a4', 'GPT-6 explained'),
+        tech('g1', 'Best TV panels', { subtopic: 'gadgets', cluster: 'cg', source: 'Sg1' }), tech('g2', 'TV panels compared', { subtopic: 'gadgets', cluster: 'cg', source: 'Sg2' }),
+        tech('g3', 'New soundbar tested', { subtopic: 'gadgets' }),
+        tech('t1', 'A new chip design', { cluster: 'ct', source: 'St1' }), tech('t2', 'Chip design explained', { cluster: 'ct', source: 'St2' }), tech('t3', 'A new compiler release'),
+      ],
+      clusters: [
+        { id: 'ca', title: 'a', topic: 'tech', lead: 'a1', published: '', sources: 2, items: ['a1', 'a2'] },
+        { id: 'cg', title: 'g', topic: 'tech', lead: 'g1', published: '', sources: 2, items: ['g1', 'g2'] },
+        { id: 'ct', title: 't', topic: 'tech', lead: 't1', published: '', sources: 2, items: ['t1', 't2'] },
+      ],
+    };
+    expect(storyPage(feed2, 'ca', 2)?.related.map((s) => s.item.id).sort()).toEqual(['a3', 'a4']);  // AI stories, the gadget-tagged one too
+    expect(storyPage(feed2, 'cg', 1)?.related.map((s) => s.item.id)).toEqual(['g3']);  // the other gadget story, not an AI one
+    expect(storyPage(feed2, 'ct', 1)?.related.map((s) => s.item.id)).toEqual(['t3']);  // the plain Technology story
+  });
+
+  it('falls back to the whole topic when the story is not in its own topic list', () => {
+    const odd: Feed = {
+      generated: '2026-11-13T11:50:00+00:00',
+      items: [item('w1', { topic: 'world', cluster: 'cw' }), item('u1'), item('u2', { subtopic: 'politics', published: '2026-11-13T09:00:00+00:00' })],
+      clusters: [{ id: 'cw', title: 'w', topic: 'us', lead: 'w1', published: '', sources: 1, items: ['w1'] }],  // a US cluster whose only member is a World item
+    };
+    expect(storyPage(odd, 'cw')?.related.map((s) => s.item.id)).toEqual(['u1', 'u2']);
   });
 });
 
