@@ -1,6 +1,6 @@
 import type { Cluster, Feed, Item, SourceStatus, Topic } from './types';
 
-/** What the home chips filter by: a topic, everything (`all`), the AI view (the Technology stories about AI), or Politics (the US stories tagged politics). */
+/** What the home chips filter by: a topic, everything (`all`), the AI view (the Technology stories about AI), or Politics (the US stories tagged politics; the US view is the rest of the US topic). */
 export type HomeView = Topic | 'all' | 'ai' | 'politics';
 
 export const TOPICS: { id: HomeView; label: string }[] = [
@@ -144,10 +144,17 @@ export function isAi(item: Item): boolean {
 
 /** One story per cluster, newest first. The cluster's lead item stands for it; if the lead is missing, the newest member in
  * this topic does. A news tab (not `all`, not local or sports) lists only the clusters that belong to its topic, so a story is
- * in one tab only. Unclustered items stand alone.
+ * in one tab only. Unclustered items stand alone. The US topic is split in two: `us` leaves out the stories tagged politics, which
+ * `politics` returns, so no story is in both chips.
  * `all` is every topic except the tab-only ones (local, sports, entertainment, science, health, opinion), which only their own topic returns. */
 export function stories(feed: Feed, topic: HomeView): Story[] {
-  if (topic === 'politics') return stories(feed, 'us').filter((s) => s.item.subtopic === 'politics');  // the US stories tagged politics
+  // US and Politics split the US topic between them, so a story is in one chip only (For you's US and US Politics sections do the same)
+  if (topic === 'politics') return collect(feed, 'us').filter((s) => s.item.subtopic === 'politics');
+  if (topic === 'us') return collect(feed, 'us').filter((s) => s.item.subtopic !== 'politics');
+  return collect(feed, topic);
+}
+
+function collect(feed: Feed, topic: HomeView): Story[] {
   if (topic === 'ai') {  // a story counts when any of its headlines is about AI, not only the lead's, which changes as sources rotate
     const aiClusters = new Set(feed.items.filter((i) => i.topic === 'tech' && i.cluster && isAi(i)).map((i) => i.cluster));
     return stories(feed, 'tech').filter((s) => isAi(s.item) || (s.cluster !== undefined && aiClusters.has(s.cluster.id)));
@@ -679,6 +686,6 @@ export function storyPage(feed: Feed, clusterId: string, relatedLimit = 3): Stor
   if (!cluster) return undefined;
   const items = feed.items.filter((i) => i.cluster === clusterId).sort((a, b) => b.published.localeCompare(a.published));
   if (items.length === 0) return undefined;
-  const related = stories(feed, cluster.topic).filter((s) => s.cluster?.id !== clusterId).slice(0, relatedLimit);
+  const related = collect(feed, cluster.topic).filter((s) => s.cluster?.id !== clusterId).slice(0, relatedLimit);
   return { cluster, items, sources: new Set(items.map((i) => i.source)).size, related };
 }

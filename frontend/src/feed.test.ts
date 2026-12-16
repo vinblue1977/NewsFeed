@@ -174,6 +174,20 @@ describe('feed helpers', () => {
     expect(storyPage(feed, 'nope')).toBeUndefined();
     expect(storyPage({ ...feed, items: [] }, 'c1')).toBeUndefined();
   });
+
+  it('takes related stories from the whole US topic, politics included, whichever chip the story is in', () => {
+    const us: Feed = {
+      generated: '2026-11-13T11:50:00+00:00',
+      items: [
+        item('p1', { cluster: 'cp', subtopic: 'politics' }), item('p2', { cluster: 'cp', subtopic: 'politics', source: 'Sp2' }),
+        item('q', { subtopic: 'politics', published: '2026-11-13T10:00:00+00:00' }), item('n', { published: '2026-11-13T09:00:00+00:00' }),
+      ],
+      clusters: [{ id: 'cp', title: 'p', topic: 'us', lead: 'p1', published: '', sources: 2, items: ['p1', 'p2'] }],
+    };
+    expect(storyPage(us, 'cp')?.related.map((s) => s.item.id)).toEqual(['q', 'n']);
+    expect(stories(us, 'politics').map((s) => s.item.id).sort()).toEqual(['p1', 'q']);  // a clustered story counts once, by its lead
+    expect(stories(us, 'us').map((s) => s.item.id)).toEqual(['n']);
+  });
 });
 
 describe('coverageHeading', () => {
@@ -815,6 +829,14 @@ describe('Politics view', () => {
     expect(topicLabel('politics')).toBe('Politics');
     const feed = { generated: '2026-11-16T11:00:00Z', items: [it1('a', 'us', 'politics'), it1('b', 'us'), it1('c', 'world', 'politics')], clusters: [], sources: {} } as unknown as Feed;
     expect(stories(feed, 'politics').map((s) => s.item.id)).toEqual(['a']);
+  });
+  it('splits US between the US and Politics chips, so no story is in both', () => {
+    const feed = { generated: '2026-11-16T11:00:00Z', items: [it1('a', 'us', 'politics'), it1('b', 'us'), it1('c', 'us', 'politics'), it1('d', 'us')], clusters: [], sources: {} } as unknown as Feed;
+    const us = stories(feed, 'us').map((s) => s.item.id).sort();
+    const politics = stories(feed, 'politics').map((s) => s.item.id).sort();
+    expect(us).toEqual(['b', 'd']);
+    expect(politics).toEqual(['a', 'c']);
+    expect(stories(feed, 'all').map((s) => s.item.id).sort()).toEqual(['a', 'b', 'c', 'd']);  // For you still sees every US story
   });
 });
 
