@@ -142,6 +142,10 @@ NOISE_TITLE = re.compile(
     r"|\bObituary(?: \(\d{4} ?- ?\d{4}\))? - [^-]+, [A-Z]{2}$"  # "Lois Starkey Obituary - Arlington Heights, IL"
     r"|\svs\.? .+ - " + _MONTH + r" \d{1,2}, \d{4}$"  # "Grayslake Central vs Buffalo Grove Girls Basketball - Nov 21, 2026"
     r"|^LIVE: [\w ]+ Live$"  # "LIVE: ABC News Live", the channel's stream
+    # clickbait openers that say nothing about the story: "You'll Never Guess Why ...", "You Won't Believe ..." (any case, with or
+    # without a leading quote). A quoted headline that opens this way is dropped too, an accepted trade-off.
+    r"|(?i:^[\s\"'“‘]*you(?:['’](?:ll|d)| will| would)? (?:never|not) (?:guess|believe)\b"
+    r"|^[\s\"'“‘]*you (?:won|wouldn|can)['’]t (?:guess|believe)\b)"
 )
 
 # Guides and live pages that are not stories: "How to watch ..." viewing guides, "live stream, can I watch free?" explainers,

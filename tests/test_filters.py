@@ -125,6 +125,13 @@ def test_news_with_shopping_words_passes(title: str) -> None:
         ("NFL Fantasy 2026 Start 'Em, Sit 'Em: Kickers", "https://www.nfl.com/news/nfl-fantasy-2026-start-em-sit-em-kickers"),
         ("1900 Aircraft Interactive", "https://www.nasa.gov/aeronautics/aeronautics-stem/bga/1900-aircraft-interactive/"),
         ("Here are the big stories from Karnataka today", "https://www.thehindu.com/newsletter/karnataka-today/x"),
+        ("You’ll Never Guess Why Wikipedia Needs Money More Than Usual", "https://gizmodo.com/x"),
+        ("you'll never believe what this phone can do", "https://example.com/x"),
+        ("You Won’t Believe How Cheap This 4K TV Is", "https://example.com/y"),
+        ("You will never guess who won the contract", "https://example.com/z"),
+        ("You'd Never Guess What Is Hiding In Your Router", "https://example.com/a"),
+        ("You Wouldn’t Believe This Phone Trick", "https://example.com/b"),
+        (" “You’ll Never Guess Why Wikipedia Needs Money", "https://example.com/c"),
     ],
 )
 def test_non_stories_are_noise(title: str, url: str) -> None:
@@ -371,3 +378,21 @@ def test_headlines_in_other_scripts_are_blocked(title: str) -> None:
 )
 def test_english_headlines_with_accents_or_digits_are_kept(title: str) -> None:
     assert block_reason(story(title)) is None
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Why you won't believe the polls this year",  # not an opener
+        "Fans never guess the winner of the Super Bowl, survey finds",
+        "'You'll never walk alone': Liverpool fans mark the anniversary",
+        "I never believe a forecast, says Fed chair",
+    ],
+)
+def test_clickbait_filter_only_catches_the_opener_phrases(title: str) -> None:
+    assert block_reason(story(title)) is None
+
+
+def test_a_quoted_headline_opening_with_the_clickbait_phrase_is_dropped_too() -> None:
+    """Accepted trade-off: direct speech such as "You won't believe it, Trump tells reporters" looks the same as clickbait."""
+    assert block_reason(story("You Won't Believe It, Trump Tells Reporters")) is not None
