@@ -23,7 +23,7 @@ SECTIONS: tuple[tuple[str, str | None, str | None], ...] = (
     ("chicago", None, None),
     ("world", None, None),
     ("india", None, None),
-    ("tech", None, None),
+    ("tech", None, "gadgets"),
     ("business", None, None),
 )
 
@@ -115,15 +115,18 @@ def on_screen(items: list[dict[str, Any]], clusters: list[dict[str, Any]], now: 
     for tab in ("sports", "entertainment"):  # a section per sub-topic
         subs = dict.fromkeys(i.get("subtopic") for i, _ in tabs[tab] if i.get("subtopic"))
         sections += [_newest(tabs[tab], lambda i, s=s: i.get("subtopic") == s, SECTION_ROWS) for s in subs]
+    gadgets = [s for s in tabs["tech"] if s[0].get("subtopic") == "gadgets"]  # Browse's Gadgets tile, not the Technology chip
+    shown = {**tabs, "tech": [s for s in tabs["tech"] if s[0].get("subtopic") != "gadgets"]}  # what each chip really lists
     tops = [
-        stories[0][0] for stories in tabs.values() if stories
+        stories[0][0] for stories in shown.values() if stories
     ]  # each tab opens with its newest story (or a widely covered one)
     # Browse's lists: every For you story plus the Browse-only topics
     browse = [*every, *tabs["science"], *tabs["health"], *tabs["opinion"]]
     lists = [
-        *(item for t in (*NEWS_TABS, "local") for item, _ in tabs[t][:PAGE]),
-        # the Politics chip: a page of the US politics stories
+        *(item for t in (*NEWS_TABS, "local") for item, _ in shown[t][:PAGE]),
+        # the Politics chip and Browse's Gadgets tile: a page of each
         *_newest(tabs["us"], lambda i: i.get("subtopic") == "politics", PAGE),
+        *(item for item, _ in gadgets[:PAGE]),
         *(
             item
             for sub in dict.fromkeys(_sub(i) for i, _ in browse if _sub(i))
