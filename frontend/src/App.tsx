@@ -1587,9 +1587,8 @@ export function App() {
     if (topic !== 'all' || !feed) return { brief: [], grouped: [] };
     return forYou(feed, list, now, settings.hiddenSections, settings.sectionOrder);
   }, [feed, list, now, topic, settings.hiddenSections, settings.sectionOrder]);
-  const politics = useMemo(() => (topic === 'us' ? list.filter((s) => s.item.subtopic === 'politics') : []), [list, topic]);  // the US tab's strip
-  const inStrip = new Set(politics.slice(0, STRIP_ROWS).map((s) => s.item.id));  // shown in the strip, so not again in the list above it
-  const rest = list.filter((s) => s.item.id !== lead?.item.id && !inStrip.has(s.item.id));
+  const politics = useMemo(() => (topic === 'us' && feed ? stories(feed, 'politics') : []), [feed, topic]);  // the US tab's strip: a teaser for the Politics chip
+  const rest = list.filter((s) => s.item.id !== lead?.item.id);
   const dividerAtShown = since === undefined ? -1 : dividerAt(rest.slice(0, shown), since);  // flat list of a topic tab, newest first
   const hasLocal = feed?.items.some((i) => i.topic === 'local') ?? false;  // For You has neither local nor sports stories:
   const hasSports = feed?.items.some((i) => i.topic === 'sports') ?? false;  // point to their tabs when that is all there is
