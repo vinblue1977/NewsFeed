@@ -163,6 +163,19 @@ US_WEATHER_URL = (
 STORM_RE = r"\b(?:polar vortex|blizzards?|winter storms?|ice storms?|tornado(?:es)?|hurricane|nor['’]easters?|snowstorms?)\b"
 
 
+# Fox Weather's video pages ("Watch ... - Fox Weather Live", "Watch: ...") are not stories; the storm search finds them. A weather
+# alert that starts with the verb ("Watch out: ice storm tonight", "Watch for tornadoes") is a story and stays.
+WATCH_TITLE = r"^Watch\b(?!\s+(?:out|for)\b)"
+# Tom's Guide shopping posts ("5 Kindle deals", "Roku TV sale at Best Buy", "save up to AU$180"): never news. Plural "deals",
+# "on sale", "save up to", "% off" and coupons are shopping. "sale", "discount" and "price drop" count only with a price or
+# retailer in the title, so "Apple and Google strike AI deal" and "Intel chip sale to the US government" stay. Case-insensitive.
+DEAL_TITLE = (
+    r"(?i)\bdeals\b|\bon sale\b|\bsave up to\b|\b\d+% off\b|\bcoupons?\b"
+    r"|^(?=.*\b(?:sale|discount|price drop)s?\b)"
+    r"(?=.*(?:[$£€]|\bsave\b|\bbest buy\b|\bamazon\b|\bwalmart\b|\bcostco\b|\btarget\b))"
+)
+
+
 def _s(
     id: str,  # noqa: A002
     name: str,
@@ -209,7 +222,7 @@ SOURCES: tuple[Source, ...] = (
     _s("cbs", "CBS News", "https://www.cbsnews.com/latest/rss/main", "us"),
     # National weather: a Google News search of the big storm words, the newest few stories from any outlet (never a solo
     # breaking-news push, see push.NO_SOLO_PUSH; weather alerts have their own push)
-    Source("us-weather", "Weather news", US_WEATHER_URL, "us", only_matching=STORM_RE, max_items=6),
+    Source("us-weather", "Weather news", US_WEATHER_URL, "us", only_matching=STORM_RE, skip_title=WATCH_TITLE, max_items=6),
     _s("nbc", "NBC News", "https://feeds.nbcnews.com/nbcnews/public/news", "us"),
     _s("thehill", "The Hill", "https://thehill.com/feed/", "us"),
     _s("bbc-us", "BBC News", "https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml", "us"),
@@ -382,7 +395,7 @@ SOURCES: tuple[Source, ...] = (
     _s("verge", "The Verge", "https://www.theverge.com/rss/index.xml", "tech"),
     _s("techcrunch", "TechCrunch", "https://techcrunch.com/feed/", "tech"),
     _s("engadget", "Engadget", "https://www.engadget.com/rss.xml", "tech", "gadgets"),
-    _s("tomsguide", "Tom's Guide", "https://www.tomsguide.com/feeds.xml", "tech", "gadgets"),
+    _s("tomsguide", "Tom's Guide", "https://www.tomsguide.com/feeds.xml", "tech", "gadgets", skip_title=DEAL_TITLE),
     _s("slashgear", "SlashGear", "https://www.slashgear.com/feed/", "tech", "gadgets"),
     _s("gizmodo", "Gizmodo", "https://gizmodo.com/feed", "tech"),
     _s("9to5mac", "9to5Mac", "https://9to5mac.com/feed/", "tech"),

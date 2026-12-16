@@ -13,7 +13,7 @@ from ingest import pipeline
 from ingest.config import earnings_name, watch_name
 from ingest.feeds import FeedError
 from ingest.pipeline import carry_over, collect, headline_like, local_sources
-from ingest.sources import Source
+from ingest.sources import SOURCES, Source
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
 
@@ -2122,3 +2122,49 @@ def test_a_newsletter_issue_in_a_local_feed_is_dropped_but_a_story_about_one_sta
     assert _screened("Village newsletter editor wins state award", official)[0] is None
     national = Source("n", "n", "https://n.example/f", "us")
     assert _screened("Why Substack newsletter", national)[0] is None  # local feeds only
+
+
+def _real(source_id: str) -> Source:
+    return next(s for s in SOURCES if s.id == source_id)
+
+
+def test_the_weather_search_drops_watch_video_pages_but_keeps_storm_stories() -> None:
+    kept = (
+        "Polar vortex disruption possible in early 2027",
+        "Why watch the polar vortex this winter",
+        "Watch out: ice storm to hit the Northeast tonight",
+        "Watch for tornadoes across the Plains, forecasters warn",
+    )
+    dropped = (
+        "Watch Steve Bender explains a polar vortex disruption - Fox Weather Live",
+        "Watch: Weakening polar vortex could bring arctic air in January",
+    )
+    docs = rss(
+        *((t, f"https://x.example/{n}", "", f"Fri, 13 Nov 2026 {11 - n:02d}:00:00 GMT") for n, t in enumerate((*dropped, *kept)))
+    )
+    items, status = collect([_real("us-weather")], now=NOW, fetcher=lambda url: docs)
+    assert sorted(i["title"] for i in items) == sorted(kept)
+    assert status["us-weather"]["filtered"] == 2
+
+
+def test_tom_s_guide_shopping_posts_are_dropped_and_its_news_stays() -> None:
+    dropped = (
+        "Huge Roku TV sale at Best Buy: score these smart 4K TVs from $99",
+        "5 Kindle deals that are guaranteed to arrive before Christmas",
+        "Superloop's NBN Super Speed Sale just got extended - save up to AU$180",
+        "iPad Air hits an all-time low price: 25% off at Amazon, SALE ends tonight",
+        "Use this coupon code for the new iPhone case",
+    )
+    kept = (
+        "15 last-minute tech gifts that won't look like you panicked",
+        "Siri AI just got usage limits with iOS 27.3",
+        "Apple and Google strike AI deal for Siri",
+        "Intel chip sale to the US government",
+        "Samsung Galaxy S27 sale of record-breaking phones",
+        "Why a good night's sleep beats any mattress discount code",
+    )
+    docs = rss(
+        *((t, f"https://x.example/{n}", "", f"Fri, 13 Nov 2026 {11 - n:02d}:00:00 GMT") for n, t in enumerate((*dropped, *kept)))
+    )
+    items, _ = collect([_real("tomsguide")], now=NOW, fetcher=lambda url: docs)
+    assert sorted(i["title"] for i in items) == sorted(kept)
