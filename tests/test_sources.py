@@ -106,6 +106,6 @@ def test_guardian_business_keeps_business_and_money() -> None:
 
 
 def test_health_and_opinion_are_browse_only_topics_with_matching_subtopics() -> None:
-    for topic in ("health", "opinion"):
+    for topic, minimum in (("health", 3), ("opinion", 4)):
         found = [s for s in SOURCES if s.topic == topic]
-        assert len(found) >= 3 and {s.subtopic for s in found} == {topic}
+        assert len(found) >= minimum and {s.subtopic for s in found} == {topic}

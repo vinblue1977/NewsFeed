@@ -359,11 +359,23 @@ SOURCES: tuple[Source, ...] = (
     _s("npr-health", "NPR", "https://feeds.npr.org/1128/rss.xml", "health", "health"),
     _s("bbc-health", "BBC News", "https://feeds.bbci.co.uk/news/health/rss.xml", "health", "health"),
     _s("guardian-health", "The Guardian", "https://www.theguardian.com/society/health/rss", "health", "health"),
-    _s("cbs-health", "CBS News", "https://www.cbsnews.com/latest/rss/health", "health", "health"),
     # Opinion (Browse tile only)
     _s("guardian-opinion", "The Guardian", "https://www.theguardian.com/us/commentisfree/rss", "opinion", "opinion"),
-    _s("npr-opinion", "NPR", "https://feeds.npr.org/1057/rss.xml", "opinion", "opinion"),
     _s("thehill-opinion", "The Hill", "https://thehill.com/opinion/feed/", "opinion", "opinion"),
+    _s(
+        "washtimes-opinion",
+        "The Washington Times",
+        "https://www.washingtontimes.com/rss/headlines/opinion/",
+        "opinion",
+        "opinion",
+    ),
+    _s(
+        "washex-opinion",
+        "Washington Examiner",
+        "https://www.washingtonexaminer.com/section/opinion/feed",
+        "opinion",
+        "opinion",
+    ),
     # Technology
     _s("ars-gadgets", "Ars Technica", "https://feeds.arstechnica.com/arstechnica/gadgets", "tech", "gadgets"),
     _s("ars", "Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", "tech"),
