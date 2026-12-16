@@ -1,4 +1,6 @@
+import re
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -114,3 +116,51 @@ def test_the_technology_chip_gets_its_own_first_page_when_gadgets_are_newer(monk
     plain = [row(f"t{n}", "tech", 20 + n) for n in range(3)]
     ids = on_screen([*gadgets, *plain], [], NOW)
     assert {"t0", "t1"} <= set(ids)  # the chip's first page gets pictures, not the gadget rows ahead of it
+
+
+def test_ai_stories_get_the_ai_chips_pictures_and_the_technology_chip_keeps_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(onscreen, "PAGE", 2)
+    monkeypatch.setattr(onscreen, "SUB_ROWS", 0)
+    monkeypatch.setattr(onscreen, "SECTION_ROWS", 1)
+    ai = [{**row(f"a{n}", "tech", n), "title": "OpenAI ships a model"} for n in range(4)]  # newer than every other tech story
+    plain = [{**row(f"t{n}", "tech", 20 + n), "title": "A new chip design"} for n in range(3)]
+    ids = on_screen([*ai, *plain], [], NOW)
+    assert {"a0", "a1"} <= set(ids)  # the AI chip's first page
+    assert {"t0", "t1"} <= set(ids)  # the Technology chip's first page is not crowded out by AI stories
+
+
+def test_a_headline_about_ai_is_recognised_like_the_app_does() -> None:
+    ais = (
+        "OpenAI ships a model",
+        "How AI is changing search",
+        "A.I. chatbots at work",
+        "Claude gets memory",
+        "GPT-6.3 now sees video",
+    )
+    for title in ais:
+        assert onscreen._is_ai({"title": title}), title
+    for title in ("Said it would wait", "Hawaii volcano erupts", "Llama sightings spike", "Mistral winds hit the coast"):
+        assert not onscreen._is_ai({"title": title}), title
+
+
+def test_a_story_is_ai_when_a_headline_in_its_cluster_is_even_if_the_lead_is_not(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(onscreen, "PAGE", 1)
+    monkeypatch.setattr(onscreen, "SUB_ROWS", 0)
+    monkeypatch.setattr(onscreen, "SECTION_ROWS", 0)
+    lead = {**row("l", "tech", 1, cluster="c1"), "title": "Google unveils a new Pixel feature"}
+    member = {**row("m", "tech", 2, cluster="c1"), "title": "Gemini powers the new Pixel feature"}
+    plain = {**row("p", "tech", 3), "title": "A new chip design"}
+    clusters = [{"id": "c1", "topic": "tech", "lead": "l", "sources": 2, "items": ["l", "m"]}]
+    ids = on_screen([lead, member, plain], clusters, NOW)
+    assert ids.index("p") < len(ids) and {"l", "p"} <= set(
+        ids
+    )  # the cluster is on the AI chip's page, the plain story on Technology's
+
+
+def test_the_ai_patterns_match_the_apps_copy_in_feed_ts() -> None:
+    source = (Path(__file__).resolve().parents[1] / "frontend" / "src" / "feed.ts").read_text()
+    cased = re.search(r"const AI_CASED = /(.*)/;", source)
+    words = re.search(r"const AI_WORDS = /(.*)/i;", source)
+    assert cased and words
+    assert onscreen._AI_CASED.pattern == cased.group(1)
+    assert onscreen._AI_WORDS.pattern == words.group(1)
