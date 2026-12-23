@@ -105,8 +105,8 @@ describe('my teams settings', () => {
   });
 
   it('keeps only readable follows, once each', () => {
-    expect(parseSettings(JSON.stringify({ following: ['topic:gadgets', 'topic:gadgets', 'kw:US election,midterms', 'kw:', 'topic:', 'junk', 5] })).following).toEqual(['topic:gadgets', 'kw:US election,midterms']);
-    expect(parseSettings(JSON.stringify({ following: 'topic:gadgets' })).following).toEqual([]);
+    expect(parseSettings(JSON.stringify({ following: ['topic:linux', 'topic:linux', 'kw:US election,midterms', 'kw:', 'topic:', 'junk', 5] })).following).toEqual(['topic:linux', 'kw:US election,midterms']);
+    expect(parseSettings(JSON.stringify({ following: 'topic:linux' })).following).toEqual([]);
   });
 
   it('has team colours on unless it is switched off', () => {

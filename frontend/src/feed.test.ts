@@ -195,15 +195,15 @@ describe('feed helpers', () => {
     expect(stories(us, 'us').map((s) => s.item.id).sort()).toEqual(['m2', 'n']);
   });
 
-  it('keeps related Technology stories in the same chip: AI with AI, gadgets with gadgets, the rest with the rest', () => {
+  it('keeps related Technology stories in the same chip: AI with AI, Linux with Linux, the rest with the rest', () => {
     const tech = (id: string, title: string, over: Partial<Item> = {}): Item => item(id, { topic: 'tech', title, published: '2026-11-13T09:00:00+00:00', ...over });
     const feed2: Feed = {
       generated: '2026-11-13T11:50:00+00:00',
       items: [
         tech('a1', 'OpenAI ships a model', { cluster: 'ca', source: 'Sa1' }), tech('a2', 'Claude gets memory', { cluster: 'ca', source: 'Sa2' }),
-        tech('a3', 'AI in your pocket', { subtopic: 'gadgets' }), tech('a4', 'GPT-6 explained'),
-        tech('g1', 'Best TV panels', { subtopic: 'gadgets', cluster: 'cg', source: 'Sg1' }), tech('g2', 'TV panels compared', { subtopic: 'gadgets', cluster: 'cg', source: 'Sg2' }),
-        tech('g3', 'New soundbar tested', { subtopic: 'gadgets' }),
+        tech('a3', 'AI in your pocket', { subtopic: 'linux' }), tech('a4', 'GPT-6 explained'),
+        tech('g1', 'Best TV panels', { subtopic: 'linux', cluster: 'cg', source: 'Sg1' }), tech('g2', 'TV panels compared', { subtopic: 'linux', cluster: 'cg', source: 'Sg2' }),
+        tech('g3', 'New soundbar tested', { subtopic: 'linux' }),
         tech('t1', 'A new chip design', { cluster: 'ct', source: 'St1' }), tech('t2', 'Chip design explained', { cluster: 'ct', source: 'St2' }), tech('t3', 'A new compiler release'),
       ],
       clusters: [
@@ -212,8 +212,8 @@ describe('feed helpers', () => {
         { id: 'ct', title: 't', topic: 'tech', lead: 't1', published: '', sources: 2, items: ['t1', 't2'] },
       ],
     };
-    expect(storyPage(feed2, 'ca', 2)?.related.map((s) => s.item.id).sort()).toEqual(['a3', 'a4']);  // AI stories, the gadget-tagged one too
-    expect(storyPage(feed2, 'cg', 1)?.related.map((s) => s.item.id)).toEqual(['g3']);  // the other gadget story, not an AI one
+    expect(storyPage(feed2, 'ca', 2)?.related.map((s) => s.item.id).sort()).toEqual(['a3', 'a4']);  // AI stories, the Linux-tagged one too
+    expect(storyPage(feed2, 'cg', 1)?.related.map((s) => s.item.id)).toEqual(['g3']);  // the other Linux story, not an AI one
     expect(storyPage(feed2, 'ct', 1)?.related.map((s) => s.item.id)).toEqual(['t3']);  // the plain Technology story
   });
 
@@ -568,7 +568,7 @@ describe('World News corner', () => {
 
   it('treats an untagged world story as the world sub-topic, and leaves a tagged or other story alone', () => {
     expect(subtopicOf(mk('a', 'world').item)).toBe('world');
-    expect(subtopicOf(mk('b', 'tech', 'gadgets').item)).toBe('gadgets');
+    expect(subtopicOf(mk('b', 'tech', 'linux').item)).toBe('linux');
     expect(subtopicOf(mk('c', 'us').item)).toBeUndefined();
     expect(subtopicLabel('world')).toBe('World News');
   });
@@ -578,8 +578,8 @@ describe('World News corner', () => {
     expect(discovery(list, now).corners).toEqual([]);  // no film tiles, and NFL is not one of the four
   });
 
-  it('labels the Gadgets and entertainment tiles', () => {
-    expect(['gadgets', 'science', 'bollywood', 'south', 'hollywood'].map(subtopicLabel)).toEqual(['Gadgets', 'Science and Space', 'Bollywood', 'South Cinema', 'Hollywood']);
+  it('labels the Linux and entertainment tiles', () => {
+    expect(['linux', 'science', 'bollywood', 'south', 'hollywood'].map(subtopicLabel)).toEqual(['Linux', 'Science and Space', 'Bollywood', 'South Cinema', 'Hollywood']);
     expect(topicLabel('entertainment')).toBe('Entertainment');
   });
 
@@ -597,10 +597,10 @@ describe('World News corner', () => {
   });
 
   it('has no World News tile (the World chip has the list), but its old link still resolves', () => {
-    const list = [mk('w1', 'world', undefined, '2026-11-16T09:00:00Z'), mk('g1', 'tech', 'gadgets', '2026-11-16T08:00:00Z'), mk('u1', 'us')];
+    const list = [mk('w1', 'world', undefined, '2026-11-16T09:00:00Z'), mk('g1', 'tech', 'linux', '2026-11-16T08:00:00Z'), mk('u1', 'us')];
     const corners = discovery(list, now).corners;
     expect(corners.some((c) => c.id === 'world')).toBe(false);
-    expect(corners.some((c) => c.id === 'gadgets')).toBe(true);
+    expect(corners.some((c) => c.id === 'linux')).toBe(true);
     expect(subtopicRoute('world', 'world')).toBe('#/discovery/world');
   });
 });
@@ -609,14 +609,14 @@ describe('the fixed corners', () => {
   const now = new Date('2026-11-16T12:00:00Z');
   const sub = (id: string, topic: 'world' | 'tech' | 'science' | 'health' | 'opinion' | 'us' | 'sports' | 'business', subtopic: string | undefined, published: string) =>
     ({ item: { id, title: id, url: 'https://x.test', summary: '', published, source: 's', topic, ...(subtopic ? { subtopic } : {}) }, cluster: undefined, sources: 1 });
-  it('are Gadgets then Science and Space, whatever was published last', () => {
+  it('are Linux then Science and Space, whatever was published last', () => {
     const list = [
       sub('p', 'us', 'politics', '2026-11-16T11:59:00Z'), sub('s', 'science', 'science', '2026-11-16T11:00:00Z'),
-      sub('g', 'tech', 'gadgets', '2026-11-16T10:00:00Z'), sub('h', 'health', 'health', '2026-11-16T08:00:00Z'), sub('o', 'opinion', 'opinion', '2026-11-16T08:30:00Z'), sub('w', 'world', undefined, '2026-11-16T09:00:00Z'),
+      sub('g', 'tech', 'linux', '2026-11-16T10:00:00Z'), sub('h', 'health', 'health', '2026-11-16T08:00:00Z'), sub('o', 'opinion', 'opinion', '2026-11-16T08:30:00Z'), sub('w', 'world', undefined, '2026-11-16T09:00:00Z'),
       sub('n', 'sports', 'nfl', '2026-11-16T11:58:00Z'), sub('b', 'business', 'markets', '2026-11-16T11:57:00Z'),
     ];
     const corners = discovery(list, now).corners;
-    expect(corners.map((c) => c.label)).toEqual(['Gadgets', 'Science and Space']);
+    expect(corners.map((c) => c.label)).toEqual(['Linux', 'Science and Space']);
     expect(corners.map((c) => subtopicRoute(c.topic, c.id))).toEqual([...CORNER_ROUTES]);
   });
   it('give health and opinion no tile, keep them out of For you, and still parse an old link', () => {
@@ -628,7 +628,7 @@ describe('the fixed corners', () => {
     expect(['health', 'opinion'].map(subtopicLabel)).toEqual(['Health', 'Opinion']);
   });
   it('leave out a tile that has no stories', () => {
-    expect(discovery([sub('g', 'tech', 'gadgets', '2026-11-16T11:00:00Z')], now).corners.map((c) => c.id)).toEqual(['gadgets']);
+    expect(discovery([sub('g', 'tech', 'linux', '2026-11-16T11:00:00Z')], now).corners.map((c) => c.id)).toEqual(['linux']);
   });
 });
 
@@ -877,15 +877,15 @@ describe('Politics view', () => {
   });
 });
 
-describe('Technology without gadgets or AI', () => {
+describe('Technology without Linux or AI', () => {
   const t = (id: string, title: string, subtopic?: string): Item => ({ id, title, url: 'https://x.test/' + id, summary: '', published: '2026-11-16T10:00:00Z', source: 's' + id, topic: 'tech', ...(subtopic ? { subtopic } : {}) });
-  const feed = { generated: '2026-11-16T11:00:00Z', items: [t('a', 'Chip maker raises $2B'), t('g', 'Best TV deals this week', 'gadgets'), t('h', 'OpenAI ships a new model'), t('i', 'Phone gets an AI camera mode', 'gadgets')], clusters: [], sources: {} } as unknown as Feed;
-  it('keeps gadget-tagged stories out of the Technology chip but not out of For you or the AI view', () => {
-    expect(stories(feed, 'tech').map((s) => s.item.id)).toEqual(['a']);  // not a gadget, not AI
-    expect(stories(feed, 'all').map((s) => s.item.id).sort()).toEqual(['a', 'g', 'h', 'i']);  // Browse's Gadgets tile reads from here
-    expect(stories(feed, 'ai').map((s) => s.item.id).sort()).toEqual(['h', 'i']);  // an AI story is an AI story, gadget or not
+  const feed = { generated: '2026-11-16T11:00:00Z', items: [t('a', 'Chip maker raises $2B'), t('g', 'Best TV deals this week', 'linux'), t('h', 'OpenAI ships a new model'), t('i', 'Phone gets an AI camera mode', 'linux')], clusters: [], sources: {} } as unknown as Feed;
+  it('keeps Linux-tagged stories out of the Technology chip but not out of For you or the AI view', () => {
+    expect(stories(feed, 'tech').map((s) => s.item.id)).toEqual(['a']);  // not Linux, not AI
+    expect(stories(feed, 'all').map((s) => s.item.id).sort()).toEqual(['a', 'g', 'h', 'i']);  // Browse's Linux tile reads from here
+    expect(stories(feed, 'ai').map((s) => s.item.id).sort()).toEqual(['h', 'i']);  // an AI story is an AI story, Linux or not
   });
-  it('leaves gadgets and AI stories out of the For you Technology section', () => {
+  it('leaves Linux and AI stories out of the For you Technology section', () => {
     const out = sections(stories(feed, 'all'), undefined);
     const tech = out.find((x) => x.key === 'tech');
     expect(tech?.total).toBe(1);

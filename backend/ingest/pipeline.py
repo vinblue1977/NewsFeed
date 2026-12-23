@@ -566,6 +566,8 @@ def carry_over(
             continue
         item = {k: v for k, v in old.items() if k not in _DERIVED}
         source = known.get(item["source_id"])
+        if source is not None and source.subtopic and source.topic == item["topic"]:
+            item["subtopic"] = source.subtopic  # a source moved to another tile takes its stored stories with it
         if source is None:
             if block_reason(item):
                 continue
