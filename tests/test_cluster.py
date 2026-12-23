@@ -628,7 +628,6 @@ def test_two_two_item_clusters_that_are_alike_throughout_merge() -> None:
         {"title": "Live updates: " + SECOND},
         {"title": "Watch: " + SECOND},
         {"url": "https://example.com/videos/1"},
-        {"topic": "opinion"},
         {"topic": "local"},
         {"title": "Lawmaker plans to run for Red Cross headquarters building oversight chair after transfer hearings"},
     ],

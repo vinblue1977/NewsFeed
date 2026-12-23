@@ -240,7 +240,7 @@ class FakeS3:
 def no_side_documents(monkeypatch: pytest.MonkeyPatch) -> None:
     """The side-document builders (weather, markets, scores, schedule, kernel) reach the network: tests start with them down."""
 
-    def down(*args: Any) -> dict[str, Any]:
+    def down(*args: Any, **kwargs: Any) -> dict[str, Any]:
         raise RuntimeError("down")
 
     monkeypatch.setattr(handler_module, "build_weather", down)
@@ -2208,3 +2208,9 @@ def test_a_removed_sources_stored_story_goes_and_a_linux_one_moves_to_its_tile()
     items: list[dict[str, Any]] = []
     carry_over(items, {"phoronix": {"ok": True}, "ars": {"ok": True}}, [old, linux, general], now=NOW, sources=SOURCES)
     assert sorted((i["source_id"], i.get("subtopic")) for i in items) == [("ars", None), ("phoronix", "linux")]
+
+
+@pytest.mark.parametrize(("source_id", "topic"), [("npr-health", "health"), ("guardian-opinion", "opinion")])
+def test_a_stored_health_or_opinion_story_goes_on_the_next_run(source_id: str, topic: str) -> None:
+    old = {**_story(1), "source_id": source_id, "topic": topic, "subtopic": topic}
+    assert _carry([old], list(SOURCES)) == []

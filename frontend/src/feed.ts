@@ -14,9 +14,9 @@ export const TOPICS: { id: HomeView; label: string }[] = [
   { id: 'business', label: 'Business' },
 ];
 
-/** Topics with a tab of their own (Local, Sports, Entertainment) or only Browse (Science) or no tile at all (Health, Opinion): `stories(feed, 'all')` (For You) leaves them out. */
-const TAB_ONLY_TOPICS: ReadonlySet<string> = new Set(['local', 'sports', 'entertainment', 'science', 'health', 'opinion']);
-const LABELS = new Map<string, string>([...TOPICS.map((t) => [t.id, t.label] as const), ['local', 'Local'], ['sports', 'Sports'], ['entertainment', 'Entertainment'], ['science', 'Science'], ['health', 'Health'], ['opinion', 'Opinion'], ['chicago', 'Chicago']]);
+/** Topics with a tab of their own (Local, Sports, Entertainment) or only Browse (Science): `stories(feed, 'all')` (For You) leaves them out. */
+const TAB_ONLY_TOPICS: ReadonlySet<string> = new Set(['local', 'sports', 'entertainment', 'science']);
+const LABELS = new Map<string, string>([...TOPICS.map((t) => [t.id, t.label] as const), ['local', 'Local'], ['sports', 'Sports'], ['entertainment', 'Entertainment'], ['science', 'Science'], ['chicago', 'Chicago']]);
 const STALE_AFTER_MS = 3 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -147,7 +147,7 @@ export function isAi(item: Item): boolean {
  * this topic does. A news tab (not `all`, not local or sports) lists only the clusters that belong to its topic, so a story is
  * in one tab only. Unclustered items stand alone. The US topic is split in two: `us` leaves out the stories tagged politics, which
  * `politics` returns, so no story is in both chips. `tech` leaves out the Linux ones (Browse's Linux tile) and the AI ones (the AI chip), which `ai` lists, Linux ones or not.
- * `all` is every topic except the tab-only ones (local, sports, entertainment, science, health, opinion), which only their own topic returns. */
+ * `all` is every topic except the tab-only ones (local, sports, entertainment, science), which only their own topic returns. */
 export function stories(feed: Feed, topic: HomeView): Story[] {
   // US and Politics split the US topic between them, so a story is in one chip only (For you's US and US Politics sections do the same)
   if (topic === 'politics') return collect(feed, 'us').filter((s) => s.item.subtopic === 'politics');
@@ -511,12 +511,14 @@ export function forYou(feed: Feed, list: Story[], now: Date, hidden: string[] = 
 
 export type Route = { kind: 'home' } | { kind: 'local' } | { kind: 'discovery'; sub?: string } | { kind: 'sports'; sub?: string } | { kind: 'films'; sub?: string } | { kind: 'markets' } | { kind: 'settings' } | { kind: 'quote'; id: string } | { kind: 'story'; id: string } | { kind: 'read'; id: string };
 
+const REMOVED_SUBTOPICS: ReadonlySet<string> = new Set(['gadgets', 'health', 'opinion']);  // no longer collected: an old link opens Browse
+
 /** The screen named by the URL hash: "#/story/<cluster id>", "#/read/<item id>" (opens the publisher's page), "#/local", "#/discovery", "#/discovery/<sub-topic>", "#/sports", "#/sports/<sub-topic>", "#/films", "#/films/<sub-topic>", "#/markets", "#/settings", "#/quote/<symbol>", anything else is the home screen. */
 export function parseRoute(hash: string): Route {
   if (hash === '#/local') return { kind: 'local' };
   if (hash === '#/discovery') return { kind: 'discovery' };
   const d = /^#\/discovery\/([a-z0-9-]{1,30})$/.exec(hash);
-  if (d?.[1]) return d[1] === 'gadgets' ? { kind: 'discovery' } : { kind: 'discovery', sub: d[1] };  // the Gadgets tile is gone: an old link opens Browse
+  if (d?.[1]) return REMOVED_SUBTOPICS.has(d[1]) ? { kind: 'discovery' } : { kind: 'discovery', sub: d[1] };
   if (hash === '#/sports') return { kind: 'sports' };
   const sp = /^#\/sports\/([a-z0-9-]{1,30})$/.exec(hash);
   if (sp?.[1]) return { kind: 'sports', sub: sp[1] };
@@ -540,7 +542,7 @@ export function parseRoute(hash: string): Route {
   return m[1] === 'story' ? { kind: 'story', id: m[2] } : { kind: 'read', id: m[2] };
 }
 
-const SUBTOPIC_LABELS: Record<string, string> = { nfl: 'NFL', world: 'World News', linux: 'Linux', science: 'Science and Space', health: 'Health', opinion: 'Opinion', bollywood: 'Bollywood', south: 'South Cinema', hollywood: 'Hollywood', politics: 'US Politics', chicago: 'Chicago' };
+const SUBTOPIC_LABELS: Record<string, string> = { nfl: 'NFL', world: 'World News', linux: 'Linux', science: 'Science and Space', bollywood: 'Bollywood', south: 'South Cinema', hollywood: 'Hollywood', politics: 'US Politics', chicago: 'Chicago' };
 
 /** A sub-topic id ("cricket") as a title ("Cricket"). */
 export function subtopicLabel(id: string): string {
@@ -573,7 +575,7 @@ const JUST_IN_PER_SOURCE = 2;  // so one outlet's burst cannot fill "Just in"
  * - justIn: the newest stories from the last day not already above, at most JUST_IN_PER_SOURCE from one source
  *   Both leave out what For You shows (`onForYou`, from `forYou`); without it, only the top story is left out.
  * - corners: the fixed sub-topics (CORNER_ROUTES), each with its newest story and its story count. These use every story
- *   in the feed (any age, top story included; `extraList` adds the science, health and opinion stories, which are not in `list`), so a tile's count
+ *   in the feed (any age, top story included; `extraList` adds the science stories, which are not in `list`), so a tile's count
  *   matches the list it opens. */
 export function discovery(list: Story[], now: Date, extraList: Story[] = [], onForYou?: Seen): { widely: Story[]; justIn: Story[]; corners: Corner[] } {
   const rest = recentOnly(onForYou ? list : withoutTop(list, topStory(list, now)), now);

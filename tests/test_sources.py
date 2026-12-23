@@ -103,9 +103,3 @@ def test_guardian_business_keeps_business_and_money() -> None:
         "/business/live/2026/dec/12/markets-live",
     ):
         assert not _guardian_skipped(path), path
-
-
-def test_health_and_opinion_are_browse_only_topics_with_matching_subtopics() -> None:
-    for topic, minimum in (("health", 3), ("opinion", 4)):
-        found = [s for s in SOURCES if s.topic == topic]
-        assert len(found) >= minimum and {s.subtopic for s in found} == {topic}
