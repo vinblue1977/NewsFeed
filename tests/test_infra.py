@@ -274,6 +274,7 @@ def test_ingest_can_read_back_only_the_feed_the_watchlist_and_the_private_files(
         "/data/onthisday.json",
         "/data/push-*",
         "/data/schedule.json",
+        "/data/scores.json",
         "/data/watch-*",
         "/data/weather.json",
         "/private/watchlist.json",

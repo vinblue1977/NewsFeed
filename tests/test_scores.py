@@ -420,7 +420,7 @@ CHASED = b"""<rss><channel>
 def test_a_cricket_match_espn_calls_over_is_not_live() -> None:
     answers = {**GOOD, "livescores": CHASED, "header": results(("1539526", "post"), ("2", "in"))}
     done, test_match = build_scores(getter=make_getter(answers), now=NOW)["cricket"]["entries"]
-    assert done["live"] is False and done["line"] == "New Zealand Women 163/5 v Bangladesh Women 162/10"
+    assert done["live"] is False and done["over"] is True and done["line"] == "New Zealand Women 163/5 v Bangladesh Women 162/10"
     assert test_match["live"] is True and test_match["line"].endswith("*")  # ahead on first innings, still being played
 
 
@@ -480,3 +480,41 @@ def test_a_failed_next_week_keeps_the_finals(later: bytes | Exception) -> None:
 
 def test_no_next_week_after_the_last_one_in_the_calendar() -> None:
     assert nfl_ids({"seasontype": week(2, 17, NEXT), "nfl": week(3, 1, DONE)}) == ["done"]
+
+
+def test_a_finished_match_stays_finished_after_espn_stops_listing_it() -> None:
+    answers = {**GOOD, "livescores": CHASED}
+    first = build_scores(getter=make_getter({**answers, "header": results(("1539526", "post"))}), now=NOW)
+    later = build_scores(getter=make_getter({**answers, "header": results()}), now=NOW, previous=json.loads(json.dumps(first)))
+    assert [m["live"] for m in later["cricket"]["entries"]] == [False, True]
+    assert later["cricketOver"] == ["1539526"]
+    # a run that cannot read the RSS forgets nothing; a match the RSS has dropped is forgotten
+    no_rss = build_scores(getter=make_getter({**GOOD, "livescores": FeedError("down")}), now=NOW, previous=later)
+    assert no_rss["cricketOver"] == ["1539526"]
+    assert build_scores(getter=make_getter(GOOD), now=NOW, previous=later)["cricketOver"] == []
+
+
+@pytest.mark.parametrize("previous", [None, [], {}, {"cricketOver": "1"}, {"cricketOver": [1]}])
+def test_an_unusable_previous_document_is_ignored(previous: Any) -> None:
+    assert build_scores(getter=make_getter(GOOD), now=NOW, previous=previous)["cricketOver"] == []
+
+
+def test_a_full_week_of_results_and_a_full_week_to_come_are_both_kept() -> None:
+    done = [game(f"d{n}", "post", "2026-12-20T18:00Z") for n in range(16)]
+    coming = [game(f"c{n}", "pre", "2027-01-03T18:00Z") for n in range(16)]
+    assert len(nfl_ids({"week=18": week(2, 18, *coming), "nfl": week(2, 17, *done)})) == 32
+
+
+def test_the_next_week_does_not_wait_for_a_stalled_feed_of_another_sport(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scores, "WAIT_SECONDS", 0.3)
+    release = threading.Event()
+    plain = make_getter({"week=18": week(2, 18, NEXT), "nfl": week(2, 17, DONE), "livescores": CRICKET})
+
+    def get(url: str, accept: str) -> bytes:
+        if "atp" in url:
+            release.wait(5)
+        return plain(url, accept)
+
+    doc = build_scores(getter=get, now=NOW)
+    release.set()
+    assert [g["id"] for g in doc["nfl"]["entries"]] == ["next", "done"]

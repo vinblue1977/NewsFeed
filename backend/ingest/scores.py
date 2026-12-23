@@ -24,6 +24,7 @@ CRICKET_RESULTS_URL = "https://site.api.espn.com/apis/personalized/v2/scoreboard
 JSON_ACCEPT = "application/json"
 XML_ACCEPT = "application/rss+xml, application/xml, text/xml"
 MAX_PER_SPORT = 20
+MAX_NFL = 32  # with the next week added: a full week of results (16) and a full week to come
 WAIT_SECONDS = 8  # a hard cap on the whole fetch; the socket timeout alone can run longer than the fetch deadline
 DEADLINE_SECONDS = 6
 
@@ -157,7 +158,7 @@ def _with_next_week(current: list[dict[str, Any]], later: list[dict[str, Any]]) 
     upcoming = [
         g for g in later if g["state"] == "pre" and g["id"] not in seen and {g["home"]["name"], g["away"]["name"]} != {"TBD"}
     ]
-    return _order([*current, *upcoming])[:MAX_PER_SPORT]
+    return _order([*current, *upcoming])[:MAX_NFL]
 
 
 def parse_tennis(body: bytes) -> list[dict[str, Any]]:
@@ -259,13 +260,27 @@ def parse_cricket_finished(body: bytes) -> set[str]:
 _MATCH_ID = re.compile(r"/match/(\d+)\.html")
 
 
-def _mark_finished(matches: list[dict[str, Any]], finished: set[str]) -> None:
-    """The RSS keeps the '*' on the side that batted last after the match ends, so ESPN's word on that wins."""
+def _match_id(match: dict[str, Any]) -> str | None:
+    found = _MATCH_ID.search(f"{match['id']} {match['url']}")
+    return found[1] if found else None
+
+
+def _mark_finished(matches: list[dict[str, Any]], finished: set[str]) -> list[str]:
+    """Mark the matches that are over, returning their ids. The RSS keeps the '*' on the side that batted last after the
+    match ends, so ESPN's word on that wins."""
+    over = []
     for m in matches:
-        found = _MATCH_ID.search(f"{m['id']} {m['url']}")
-        if found and found[1] in finished:
-            m["live"] = False
-            m["line"] = " ".join(m["line"].replace("*", " ").split())
+        ident = _match_id(m)
+        if ident and ident in finished:
+            m.update(live=False, over=True, line=" ".join(m["line"].replace("*", " ").split()))
+            over.append(ident)
+    return over
+
+
+def _finished_before(previous: Any) -> list[str]:
+    """The finished match ids in the last scores.json: ESPN stops listing a match before the RSS does."""
+    ids = previous.get("cricketOver") if isinstance(previous, dict) else None
+    return [i for i in ids if isinstance(i, str)] if isinstance(ids, list) else []
 
 
 def _result(future: Future[Any], fallback: Any) -> Any:
@@ -279,8 +294,9 @@ def _read(url: str, accept: str, parse: Any, get: Any) -> dict[str, Any]:
         return {"ok": False, "entries": []}
 
 
-def build_scores(*, getter: Any = None, now: datetime | None = None) -> dict[str, Any]:
-    """{"generated", "nfl": {"ok", "entries"}, "tennis": {...}, "cricket": {...}}. Raises ScoresError if under half are read."""
+def build_scores(*, getter: Any = None, now: datetime | None = None, previous: Any = None) -> dict[str, Any]:
+    """{"generated", "nfl": {"ok", "entries"}, "tennis": {...}, "cricket": {...}, "cricketOver": [ids]}. `previous` is the
+    last document written. Raises ScoresError if under half are read."""
     now = now or datetime.now(UTC)
     get = getter or (lambda url, accept: fetch(url, accept=accept, deadline_seconds=DEADLINE_SECONDS))
     nfl_body: list[bytes] = []
@@ -300,20 +316,26 @@ def build_scores(*, getter: Any = None, now: datetime | None = None) -> dict[str
     pool = ThreadPoolExecutor(max_workers=len(jobs) + 1)  # one spare for the next NFL week
     try:
         futures = {s: pool.submit(_read, url, accept, parse, get) for s, (url, accept, parse) in jobs.items()}
-        wait(futures.values(), timeout=WAIT_SECONDS)
-        sports = {s: _result(f, dict(failed)) for s, f in futures.items()}
-        results = sports.pop("results")
-        if results["ok"]:
-            _mark_finished(sports["cricket"]["entries"], results["entries"])
-        games = sports["nfl"]["entries"]
         # From the last game of a week until Wednesday 08:00 UTC, ESPN's default scoreboard still shows that week, all finals.
-        if sports["nfl"]["ok"] and not any(g["state"] != "final" for g in games) and (url := _next_week_url(nfl_body[0])):
+        # The next week is asked for as soon as that is known, so a slow feed of another sport takes none of its time.
+        wait([futures["nfl"]], timeout=WAIT_SECONDS)
+        current = _result(futures["nfl"], failed)
+        later = None
+        if current["ok"] and all(g["state"] == "final" for g in current["entries"]) and (url := _next_week_url(nfl_body[0])):
             later = pool.submit(_read, url, JSON_ACCEPT, parse_nfl, get)
-            wait([later], timeout=max(0, end - time.monotonic()))
-            sports["nfl"]["entries"] = _with_next_week(games, _result(later, failed)["entries"])
+        pending = [*futures.values(), *([later] if later else [])]
+        wait(pending, timeout=max(0, end - time.monotonic()))
+        sports = {s: _result(f, dict(failed)) for s, f in futures.items()}
+        if later:
+            sports["nfl"]["entries"] = _with_next_week(sports["nfl"]["entries"], _result(later, failed)["entries"])
     finally:
         pool.shutdown(wait=False, cancel_futures=True)  # a stalled request is abandoned, not waited for
+    results = sports.pop("results")
+    over = _finished_before(previous)
+    if sports["cricket"]["ok"]:  # kept as it was when the RSS could not be read, so nothing is forgotten
+        finished = {*over, *(results["entries"] if results["ok"] else ())}
+        over = _mark_finished(sports["cricket"]["entries"], finished)
     good = sum(v["ok"] for v in sports.values())
     if good * 2 < len(sports):  # a mostly failed run must not replace a good file (same rule as the feed)
         raise ScoresError(f"only {good} of {len(sports)} sports could be read; keeping the previous file")
-    return {"generated": now.isoformat(timespec="seconds"), **sports}
+    return {"generated": now.isoformat(timespec="seconds"), **sports, "cricketOver": over}
