@@ -279,13 +279,21 @@ def test_off_without_configuration() -> None:
     assert run_push(FakeS3(), feed_of(cluster("a")), now=NOW, config=None, sender=Recorder()) == "off"
 
 
+def test_a_pushed_story_merged_under_another_id_is_not_pushed_again() -> None:
+    s3 = FakeS3()
+    assert run_push(s3, feed_of(cluster("a")), now=NOW, config=config(), sender=Recorder()) == "sent:1"
+    merged = feed_of(cluster("b"))
+    merged["clusters"][0]["items"] = ["lead-b", "lead-a"]
+    assert run_push(s3, merged, now=NOW + timedelta(minutes=15), config=config(), sender=Recorder()) == "none"
+
+
 def test_sends_at_most_two_per_run_marks_them_and_does_not_repeat() -> None:
     feed = feed_of(cluster("a", sources=9), cluster("b", sources=8), cluster("c", sources=7))
     s3, sender = FakeS3(), Recorder()
     assert run_push(s3, feed, now=NOW, config=config(), sender=sender) == "sent:2"
     assert [m["tag"] for m in sender.calls] == ["a", "b"]
     state = json.loads(s3.puts[-1]["Body"])
-    assert set(state["sent"]) == {"a", "b"} and state["days"] == {"2026-11-17": 2}
+    assert set(state["sent"]) == {"a", "b", "item:lead-a", "item:lead-b"} and state["days"] == {"2026-11-17": 2}
     assert s3.puts[-1]["Key"] == "data/push-abc.json"
     later = Recorder()  # the next run sends only what is left
     assert run_push(s3, feed, now=NOW + timedelta(minutes=15), config=config(), sender=later) == "sent:1"
@@ -343,7 +351,7 @@ def test_other_send_failures_stop_the_run_without_raising() -> None:
     s3, sender = FakeS3(), Recorder(None, webpush.PushError("down"))
     assert run_push(s3, feed, now=NOW, config=config(), sender=sender) == "failed"
     assert [m["tag"] for m in sender.calls] == ["a"]
-    assert set(json.loads(s3.puts[-1]["Body"])["sent"]) == {"a"}  # the one that went is remembered
+    assert set(json.loads(s3.puts[-1]["Body"])["sent"]) == {"a", "item:lead-a"}  # the one that went is remembered
     boom = Recorder(RuntimeError("boom"))
     assert run_push(FakeS3(), feed, now=NOW, config=config(), sender=boom) == "failed"
 
