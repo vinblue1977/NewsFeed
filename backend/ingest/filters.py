@@ -89,7 +89,11 @@ PROMO_TITLE = re.compile(
     r"|\bon sale (?:from|for|now|right now|ahead|at)\b"
     r"|\bBlack Friday price\b|\bstocking stuffers\b|\bgifts under [$£€]\d|\bdiscounts? on Amazon\b"
     r"|\bbest (?!time\b).{0,60}\bto buy\b"  # not "the best time to buy a house"
-    r"|^\d+\+ .{0,40}\bgifts\b|^(?:the )?best .{0,60}\bgifts\b|\blast-minute gifts\b",
+    r"|^\d+\+ .{0,40}\bgifts\b|^(?:the )?best .{0,60}\bgifts\b|\blast-minute gifts\b"
+    r"|^save [$£€]\d[\d,]* on\b"  # "Save $750 on the Asus V16..." (not "Save $2 billion on...")
+    r"|^score (?:a|an|this|these|\d+[GT]B)\b.{0,60}[$£€]\d"  # "Score a $300 saving on..."
+    r"|\bknocking (?:more than |up to |over )?\d{1,2}(?:%| percent) off\b"
+    r"|\bstocks? to buy\b.{0,30}\bcheck (?:the )?(?:full )?list\b",  # "Top stock to buy - check list"
     re.IGNORECASE,
 )
 # CNBC Investing Club's own trades, also when the link is a Google News one (the URL path check then cannot see them).
@@ -163,6 +167,25 @@ def _out_of_season(item: dict[str, Any]) -> bool:
 # clip with nothing to read: dropped. One with a summary stays, folded into its article's story when there is one (cluster.py).
 VIDEO_PATH = re.compile(r"/videos?/", re.IGNORECASE)
 
+# Video pages that do have a summary but are still only a clip or a whole broadcast: "WATCH: ..." (ABC), "... – video"
+# (The Guardian). A "WATCH:" article outside a video path (PBS) stays.
+CLIP_TITLE = re.compile(r"^watch:|\s[–—-]\svideo$", re.IGNORECASE)
+# Whole-show and podcast pages: "12/22: CBS Evening News", "Dec. 22, 2026 - Full Show", "... – podcast".
+EPISODE_TITLE = re.compile(
+    r"^\d{1,2}/\d{1,2}: (?:CBS (?:Evening News|Mornings|Morning News|Weekend News)|Face The Nation|Sunday Morning)$"
+    r"|\s[–—-]\s(?:full (?:show|episode|broadcast)|podcast)$",
+    re.IGNORECASE,
+)
+# (domain, pattern) for one site's own shapes. BBC Sounds is audio; 9to5 sites label their shows "... Podcast: ..." (elsewhere
+# those words can be news: "... on Rogan Podcast: ..."); MarketWatch's reader-question advice columns are first-person
+# questions: "My brother is broke... Am I selfish to object?"
+SITE_NOISE_PATHS = (("bbc.co.uk", re.compile(r"^/sounds/")), ("bbc.com", re.compile(r"^/sounds/")))
+SITE_NOISE_TITLES = (
+    ("9to5mac.com", re.compile(r"^[^:]{0,40}\bPodcast:")),
+    ("9to5google.com", re.compile(r"^[^:]{0,40}\bPodcast:")),
+    ("marketwatch.com", re.compile(r"^(?:I|My)\b.*\?$|\b(?:Am|Should|Do) I\b[^?]*\?$")),
+)
+
 _PROMO_SITES = frozenset({"cnbc.com", "nbcnews.com", "cnn.com"})
 
 
@@ -190,6 +213,12 @@ def low_value_reason(item: dict[str, Any], domains: list[str], path: str) -> str
         for site, pattern in NOISE_PATHS:
             if host_matches(domain, {site}) and pattern.search(path):
                 return "promo" if site in _PROMO_SITES else "noise"
+        if any(host_matches(domain, {site}) and pattern.search(path) for site, pattern in SITE_NOISE_PATHS):
+            return "noise"
+        if any(host_matches(domain, {site}) and pattern.search(title) for site, pattern in SITE_NOISE_TITLES):
+            return "noise"
+    if EPISODE_TITLE.search(title) or (VIDEO_PATH.search(path) and CLIP_TITLE.search(title)):
+        return "noise"
     if _not_english(title):
         return "noise"
     if GUIDE_TITLE.search(title) or LIVE_TITLE.search(title) or LIVE_CAPS_TITLE.search(title):

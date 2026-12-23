@@ -283,3 +283,44 @@ def test_clickbait_filter_only_catches_the_opener_phrases(title: str) -> None:
 def test_a_quoted_headline_opening_with_the_clickbait_phrase_is_dropped_too() -> None:
     """Accepted trade-off: direct speech such as "You won't believe it, Trump tells reporters" looks the same as clickbait."""
     assert block_reason(story("You Won't Believe It, Trump Tells Reporters")) is not None
+
+
+@pytest.mark.parametrize(
+    ("title", "url", "reason"),
+    [
+        ("WATCH: Top searches of 2026", "https://abcnews.com/video/139104048/", "noise"),
+        ("SpaceX recovers Starship rocket – video", "https://www.theguardian.com/science/video/2026/dec/22/x", "noise"),
+        ("12/22: CBS Evening News", "https://www.cbsnews.com/video/122226-cbs-evening-news/", "noise"),
+        ("Dec. 22, 2026 - Full Show", "https://news.wttw.com/2026/12/22/dec-22-2026-full-show", "noise"),
+        ("Best of 2026: We’re reading less – podcast", "https://www.theguardian.com/science/audio/2026/dec/22/x", "noise"),
+        ("Tech Life", "https://www.bbc.co.uk/sounds/play/w3ct8jz1", "noise"),
+        ("Apple @ Work Podcast: What 23 years of consulting teaches", "https://9to5mac.com/2026/12/22/x/", "noise"),
+        ("My brother is broke. Am I selfish to object?", "https://www.marketwatch.com/story/x", "noise"),
+        ("I retired at 45. Why can I only justify splurging?", "https://www.marketwatch.com/story/x", "noise"),
+        ("Save $750 on the Asus V16 at Best Buy", "https://www.tomshardware.com/laptops/x", "promo"),
+        ("Score a $300 saving on this gaming PC", "https://www.tomshardware.com/desktops/x", "promo"),
+        ("Score 32GB of DDR5 for $294 in this bundle", "https://www.tomshardware.com/pc-components/x", "promo"),
+        ("Amazon is now knocking more than 80 percent off streaming", "https://www.theverge.com/gadgets/x", "promo"),
+        ("Stock market recommendations: Top stock to buy - check list", "https://timesofindia.indiatimes.com/x", "promo"),
+    ],
+)
+def test_video_show_podcast_deal_and_advice_pages_are_blocked(title: str, url: str, reason: str) -> None:
+    assert block_reason(story(title, url=url)) == reason
+
+
+@pytest.mark.parametrize(
+    ("title", "url"),
+    [
+        ("WATCH: House passes bill to limit AI chip exports", "https://www.pbs.org/newshour/politics/watch-house-passes"),
+        ("SpaceX completes historic double catch", "https://www.cbsnews.com/video/spacex-double-catch/"),
+        ("Prabhas stuns with lean new look - VIDEO", "https://timesofindia.indiatimes.com/entertainment/x"),
+        ("Trump tells Rogan Podcast: tariffs are coming", "https://deadline.com/2026/12/x/"),
+        ("Nvidia stock slides. Is China the big question?", "https://www.marketwatch.com/story/x"),
+        ("‘I see no bubble’: Is Nvidia still cheap?", "https://www.marketwatch.com/story/x"),
+        ("My brother needed a transplant. Would we get a happy ending?", "https://www.theguardian.com/lifeandstyle/x"),
+        ("Save $2 billion on drug costs, report urges Medicare", "https://example.com/a"),
+        ("Score settled: jury awards $25M to students", "https://example.com/a"),
+    ],
+)
+def test_real_stories_near_those_shapes_pass(title: str, url: str) -> None:
+    assert block_reason(story(title, url=url, summary="Text.")) is None
