@@ -1,23 +1,33 @@
 import type { Cluster, Feed, Item, SourceStatus, Topic } from './types';
 import type { CatchCard } from './visit';
 
-/** What the home chips filter by: a topic, everything (`all`), the AI view (the Technology stories about AI), or Politics (the US stories tagged politics; the US view is the rest of the US topic). */
-export type HomeView = Topic | 'all' | 'ai' | 'politics';
+/** What the home chips filter by: a topic, everything (`all`), or one of the narrower views in a chip's second row: Politics (the US stories tagged politics), AI and Linux (parts of the Technology topic). */
+export type HomeView = Topic | 'all' | 'ai' | 'politics' | 'linux';
 
 export const TOPICS: { id: HomeView; label: string }[] = [
   { id: 'all', label: 'For you' },
   { id: 'us', label: 'US' },
-  { id: 'politics', label: 'Politics' },
   { id: 'world', label: 'World' },
   { id: 'india', label: 'India' },
-  { id: 'tech', label: 'Technology' },
-  { id: 'ai', label: 'AI' },
+  { id: 'tech', label: 'Tech' },
   { id: 'business', label: 'Business' },
+  { id: 'science', label: 'Science' },
 ];
 
-/** Topics with a tab of their own (Local, Sports, Entertainment) or only Browse (Science): `stories(feed, 'all')` (For You) leaves them out. */
+/** The second row under a chip: `All` (the chip itself) and its narrower views. */
+export const SUB_CHIPS: Partial<Record<HomeView, { id: HomeView; label: string }[]>> = {
+  us: [{ id: 'us', label: 'All' }, { id: 'politics', label: 'Politics' }],
+  tech: [{ id: 'tech', label: 'All' }, { id: 'ai', label: 'AI' }, { id: 'linux', label: 'Linux' }],
+};
+
+/** The top-row chip a view belongs to (Politics is under US; AI and Linux are under Tech). */
+export function chipFor(view: HomeView): HomeView {
+  return TOPICS.find((t) => SUB_CHIPS[t.id]?.some((s) => s.id === view))?.id ?? view;
+}
+
+/** Topics with a tab of their own (Local, Sports, Entertainment) or a chip of their own only (Science): `stories(feed, 'all')` (For You) leaves them out. */
 const TAB_ONLY_TOPICS: ReadonlySet<string> = new Set(['local', 'sports', 'entertainment', 'science']);
-const LABELS = new Map<string, string>([...TOPICS.map((t) => [t.id, t.label] as const), ['local', 'Local'], ['sports', 'Sports'], ['entertainment', 'Entertainment'], ['science', 'Science'], ['chicago', 'Chicago']]);
+const LABELS = new Map<string, string>([...TOPICS.map((t) => [t.id, t.label] as const), ['tech', 'Technology'], ['politics', 'Politics'], ['ai', 'AI'], ['linux', 'Linux'], ['local', 'Local'], ['sports', 'Sports'], ['entertainment', 'Entertainment'], ['science', 'Science'], ['chicago', 'Chicago']]);
 const STALE_AFTER_MS = 3 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -146,17 +156,33 @@ export function isAi(item: Item): boolean {
 
 /** One story per cluster, newest first. The cluster's lead item stands for it; if the lead is missing, the newest member in
  * this topic does. A news tab (not `all`, not local or sports) lists only the clusters that belong to its topic, so a story is
- * in one tab only. Unclustered items stand alone. The US topic is split in two: `us` leaves out the stories tagged politics, which
- * `politics` returns, so no story is in both chips. `tech` leaves out the Linux ones (Browse's Linux tile) and the AI ones (the AI chip), which `ai` lists, Linux ones or not.
+ * in one tab only. Unclustered items stand alone. `us` and `tech` are their whole topic; `politics`, `ai` and `linux` (the
+ * second row) are parts of it, and a Linux AI story is in both `ai` and `linux`.
  * `all` is every topic except the tab-only ones (local, sports, entertainment, science), which only their own topic returns. */
 export function stories(feed: Feed, topic: HomeView): Story[] {
-  // US and Politics split the US topic between them, so a story is in one chip only (For you's US and US Politics sections do the same)
   if (topic === 'politics') return collect(feed, 'us').filter((s) => s.item.subtopic === 'politics');
-  if (topic === 'us') return collect(feed, 'us').filter((s) => s.item.subtopic !== 'politics');
-  // Technology, AI and Linux split the tech topic: Technology is neither (AI stories are in the AI chip, Linux news in Browse's Linux tile)
-  if (topic === 'tech') return collect(feed, 'tech').filter((s) => s.item.subtopic !== 'linux' && !s.ai);
   if (topic === 'ai') return collect(feed, 'tech').filter((s) => s.ai);  // every AI story, Linux ones too
+  if (topic === 'linux') return collect(feed, 'tech').filter((s) => s.item.subtopic === 'linux');
   return collect(feed, topic);
+}
+
+/** What a chip's list shows, newest first. As `stories`, except Science: every story tagged science, including the few from US or
+ * World feeds (those stay in their own chip too). */
+export function viewStories(feed: Feed, view: HomeView): Story[] {
+  if (view !== 'science') return stories(feed, view);
+  return uniqueStories([...stories(feed, 'science'), ...stories(feed, 'all')].filter((s) => subtopicOf(s.item) === 'science'))
+    .sort((a, b) => b.item.published.localeCompare(a.item.published));
+}
+
+/** `list` without a second row for a cluster (or item) already in it: lists joined from two topics can hold both. */
+export function uniqueStories(list: Story[]): Story[] {
+  const seen = new Set<string>();
+  return list.filter((s) => {
+    const key = s.cluster?.id ?? s.item.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function collect(feed: Feed, topic: HomeView): Story[] {
@@ -221,7 +247,7 @@ export function byBreaking(list: Story[], now: Date): Story[] {
 const MIX_MAX_RUN = 2;  // at most this many stories in a row from one source...
 const MIX_LOOKAHEAD = 8;  // ...when another source has a story within this many places
 
-/** The story that opens a Browse sub-topic list as a big card: among the newest few with a picture, the one the most outlets cover
+/** The story that opens a sub-topic list as a big card: among the newest few with a picture, the one the most outlets cover
  * (the newest of equals). None when no recent story has a picture. */
 const LEAD_POOL = 10;
 export function leadOf(list: Story[]): Story | undefined {
@@ -452,7 +478,7 @@ function withoutTop(list: Story[], top: Story | undefined): Story[] {
 }
 
 /** The For You sections, in order. A section is a topic, or one sub-topic of a topic (US Politics); a topic's own section leaves out
- * a sub-topic that has a section of its own (`except`, owned by the section `exceptBy`), so no story shows twice (with no `exceptBy`, the sub-topic is always left out: its stories live in a Browse tile); when that section is hidden the
+ * a sub-topic that has a section of its own (`except`, owned by the section `exceptBy`), so no story shows twice (with no `exceptBy`, the sub-topic is always left out: its stories live in their own chip view); when that section is hidden the
  * stories fall back into the topic's own section instead of disappearing. */
 export interface SectionDef { key: string; topic: Topic; color: string; label?: string; sub?: string; except?: string; exceptBy?: string; exceptAi?: boolean; route?: string; view?: HomeView }
 export const SECTION_TOPICS: SectionDef[] = [
@@ -461,7 +487,7 @@ export const SECTION_TOPICS: SectionDef[] = [
   { key: 'chicago', topic: 'chicago', color: '#1f8a70', route: '#/discovery/chicago' },
   { key: 'world', topic: 'world', color: '#3fb6a8' },
   { key: 'india', topic: 'india', color: '#e0a53f' },
-  { key: 'tech', topic: 'tech', color: '#8a6fe0', except: 'linux', exceptAi: true },  // Linux news is in Browse's Linux tile and AI news in the AI chip, not here
+  { key: 'tech', topic: 'tech', color: '#8a6fe0', except: 'linux', exceptAi: true },  // Linux and AI news have their own views under the Tech chip, not here
   { key: 'business', topic: 'business', color: '#c97aa8' },
 ];
 export const PER_SECTION = 3;  // the lead plus two more
@@ -503,7 +529,7 @@ export interface Section {
   color: string;
   lead: Story;
   more: Story[];
-  total: number;  // stories in the topic, so "See all" can say how many
+  total: number;  // stories in the list "See all" opens, so it can say how many
 }
 
 /** Up to PER_SECTION stories of `here` unlike anything in `seen`: the newest with a picture (else the newest) first, then the
@@ -538,12 +564,13 @@ export function sections(list: Story[], top: Story | undefined, hidden: string[]
     const here = rest.filter((s) => s.item.topic === topic && (sub === undefined || s.item.subtopic === sub) && !(leftOut && s.item.subtopic === except) && !(exceptAi && s.ai));
     const [lead, ...more] = pickDistinct(here, seen);
     if (!lead) return [];
-    return [{ key, topic, route, view, label: label ?? topicLabel(topic), color, lead, more, total: here.length }];
+    const total = sub === undefined && !route ? rest.filter((s) => s.item.topic === topic).length : here.length;  // a chip's "All" has the left-out sub-topics too
+    return [{ key, topic, route, view, label: label ?? topicLabel(topic), color, lead, more, total }];
   });
 }
 
 /** Everything For You shows apart from Following: the top story, "catch me up" (when `card` is given), the briefing and the sections,
- * chosen together so a story shows once. `seen` holds all of them, so Browse can leave them out too. */
+ * chosen together so a story shows once. `seen` holds all of them, so "Just in" can leave them out too. */
 export function forYou(feed: Feed, list: Story[], now: Date, hidden: string[] = [], order: string[] = [], card?: CatchCard): { lead: Story | undefined; caughtUp: Story[]; brief: Story[]; grouped: Section[]; seen: Seen } {
   const seen = seenStories(feed);
   let caughtUp: Story[] = [];
@@ -567,16 +594,15 @@ export function forYou(feed: Feed, list: Story[], now: Date, hidden: string[] = 
   return { lead, caughtUp, brief, grouped: sections(list, lead, hidden, order, seen), seen };
 }
 
-export type Route = { kind: 'home' } | { kind: 'local' } | { kind: 'discovery'; sub?: string } | { kind: 'sports'; sub?: string } | { kind: 'films'; sub?: string } | { kind: 'markets' } | { kind: 'settings' } | { kind: 'quote'; id: string } | { kind: 'story'; id: string } | { kind: 'read'; id: string };
+export type Route = { kind: 'home' } | { kind: 'local' } | { kind: 'discovery'; sub: string } | { kind: 'sports'; sub?: string } | { kind: 'films'; sub?: string } | { kind: 'markets' } | { kind: 'settings' } | { kind: 'quote'; id: string } | { kind: 'story'; id: string } | { kind: 'read'; id: string };
 
-const REMOVED_SUBTOPICS: ReadonlySet<string> = new Set(['gadgets', 'health', 'opinion']);  // no longer collected: an old link opens Browse
+const REMOVED_SUBTOPICS: ReadonlySet<string> = new Set(['gadgets', 'health', 'opinion']);  // no longer collected: an old link opens For you
 
-/** The screen named by the URL hash: "#/story/<cluster id>", "#/read/<item id>" (opens the publisher's page), "#/local", "#/discovery", "#/discovery/<sub-topic>", "#/sports", "#/sports/<sub-topic>", "#/films", "#/films/<sub-topic>", "#/markets", "#/settings", "#/quote/<symbol>", anything else is the home screen. */
+/** The screen named by the URL hash: "#/story/<cluster id>", "#/read/<item id>" (opens the publisher's page), "#/local", "#/discovery/<sub-topic>", "#/sports", "#/sports/<sub-topic>", "#/films", "#/films/<sub-topic>", "#/markets", "#/settings", "#/quote/<symbol>", anything else is the home screen. */
 export function parseRoute(hash: string): Route {
   if (hash === '#/local') return { kind: 'local' };
-  if (hash === '#/discovery') return { kind: 'discovery' };
   const d = /^#\/discovery\/([a-z0-9-]{1,30})$/.exec(hash);
-  if (d?.[1]) return REMOVED_SUBTOPICS.has(d[1]) ? { kind: 'discovery' } : { kind: 'discovery', sub: d[1] };
+  if (d?.[1]) return REMOVED_SUBTOPICS.has(d[1]) ? { kind: 'home' } : { kind: 'discovery', sub: d[1] };
   if (hash === '#/sports') return { kind: 'sports' };
   const sp = /^#\/sports\/([a-z0-9-]{1,30})$/.exec(hash);
   if (sp?.[1]) return { kind: 'sports', sub: sp[1] };
@@ -608,71 +634,32 @@ export function subtopicLabel(id: string): string {
 }
 
 /** The sub-topic a story belongs to: the feed's own tag, or "world" for any world story (the world feeds carry no tag), so
- * World News is a Browse tile like the others. */
+ * World News can be followed like the others. */
 export function subtopicOf(item: Item): string | undefined {
   return item.subtopic ?? (item.topic === 'world' ? 'world' : undefined);
 }
 
-export interface Corner {
-  id: string;
-  label: string;
-  topic: Topic;  // of the lead: a sports sub-topic opens in the Sports tab
-  lead: Story;  // the newest story in it
-  total: number;
-}
-
-export const DISCOVERY_PER_SECTION = 5;
-/** The Browse "Corners of the feed", in this order: Linux, Science and Space. Fixed, not the most recently active:
- * the other topics have a tab, a chip (Politics, Technology), a For You section or a strip of their own. A tile with no stories is left out. */
-export const CORNER_ROUTES = ['#/discovery/linux', '#/discovery/science'] as const;
-
+export const JUST_IN = 5;
 const JUST_IN_PER_SOURCE = 2;  // so one outlet's burst cannot fill "Just in"
 
-/** What the Browse screen (internally Discovery) shows, from `list` (newest first; local stories are not in it, they have their own tab).
- * - widely: stories from the last day that several sources cover, most sources first (ties: newest)
- * - justIn: the newest stories from the last day not already above, at most JUST_IN_PER_SOURCE from one source
- *   Both leave out what For You shows (`onForYou`, from `forYou`); without it, only the top story is left out.
- * - corners: the fixed sub-topics (CORNER_ROUTES), each with its newest story and its story count. These use every story
- *   in the feed (any age, top story included; `extraList` adds the science stories, which are not in `list`), so a tile's count
- *   matches the list it opens. */
-export function discovery(list: Story[], now: Date, extraList: Story[] = [], onForYou?: Seen): { widely: Story[]; justIn: Story[]; corners: Corner[] } {
-  const rest = recentOnly(onForYou ? list : withoutTop(list, topStory(list, now)), now);
-  const fresh = (s: Story) => !onForYou?.has(s);  // asked lazily: the headline comparison is the costly part
-  const widely = rest
-    .filter((s) => s.sources > 1)
-    .sort((a, b) => b.sources - a.sources || b.item.published.localeCompare(a.item.published))
-    .filter(fresh)
-    .slice(0, DISCOVERY_PER_SECTION);
-  const seen = new Set(widely);
+/** For you's last block: the newest stories of the last day that are not already on the page (`onForYou`, from `forYou`),
+ * at most JUST_IN_PER_SOURCE from one source. `list` is newest first. `taken` holds anything else on the page (followed topics)
+ * and gathers the picks, so two outlets' copies of one event are not both listed. */
+export function justIn(list: Story[], now: Date, onForYou: Seen, taken: Seen = seenStories()): Story[] {
   const perSource = new Map<string, number>();
-  const justIn: Story[] = [];
-  for (const s of rest) {
-    if (justIn.length >= DISCOVERY_PER_SECTION) break;
+  const out: Story[] = [];
+  for (const s of recentOnly(list, now)) {
+    if (out.length >= JUST_IN) break;
     const n = perSource.get(s.item.source) ?? 0;
-    if (seen.has(s) || n >= JUST_IN_PER_SOURCE || !fresh(s)) continue;
+    if (n >= JUST_IN_PER_SOURCE || onForYou.has(s) || taken.has(s)) continue;  // asked last: the headline comparison is the costly part
+    taken.add(s);
     perSource.set(s.item.source, n + 1);
-    justIn.push(s);
+    out.push(s);
   }
-  const byKey = new Map<string, Corner>();  // keyed by the list the tile opens: Sports and Browse may use one sub-topic id, and each opens its own tab
-  for (const s of [...list, ...extraList]) {
-    const id = subtopicOf(s.item);
-    if (!id || FILM_ORDER.includes(id)) continue;  // the Films tab has these; an `india`-topic film story must not make a Browse tile of its own
-    const key = subtopicRoute(s.item.topic, id);  // one tile per list it opens: a science copy of a World or Business story joins the Science tile, not a tile of its own
-    if (!(CORNER_ROUTES as readonly string[]).includes(key)) continue;  // only the fixed tiles are ever shown
-    const have = byKey.get(key);
-    if (!have) byKey.set(key, { id, label: subtopicLabel(id), topic: s.item.topic, lead: s, total: 1 });
-    else {
-      have.total += 1;
-      if (s.item.published > have.lead.item.published) {
-        have.lead = s;
-        have.topic = s.item.topic;  // the tile's topic follows its lead
-      }
-    }
-  }
-  return { widely, justIn, corners: CORNER_ROUTES.flatMap((route) => byKey.get(route) ?? []) };
+  return out;
 }
 
-/** Where a sub-topic's list lives: sports sub-topics in the Sports tab, film ones in the Films tab, the rest in Browse. */
+/** Where a sub-topic's list lives: sports sub-topics in the Sports tab, film ones in the Films tab, the rest on a page of their own. */
 export function subtopicRoute(topic: string, sub: string): string {
   if (topic === 'entertainment') return `#/films/${sub}`;
   return topic === 'sports' ? `#/sports/${sub}` : `#/discovery/${sub}`;
@@ -763,7 +750,7 @@ export function storyPage(feed: Feed, clusterId: string, relatedLimit = 3): Stor
 }
 
 /** Which chip a story is listed in, so a story's related stories come from its own chip first: a politics story gets politics stories, a
- * US news story gets the rest of US; a Technology story is in Technology, AI or Linux (a Linux AI story is in AI). */
+ * US news story gets the rest of US; a Technology story is AI, Linux or neither (a Linux AI story counts as AI). */
 function chipOf(s: Story): string {
   if (s.item.topic === 'us') return s.item.subtopic === 'politics' ? 'politics' : 'us';
   if (s.item.topic === 'tech') return s.ai ? 'ai' : s.item.subtopic === 'linux' ? 'linux' : 'tech';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isAi, CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, coverageHeading, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, leadOf, leadPicture, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat, outletsLine, catchUp, forYou, CATCH_UP_SIZE } from './feed';
+import { chipFor, justIn, SUB_CHIPS, viewStories, isAi, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, coverageHeading, isStale, shouldRetryStale, safeUrl, splitRecent, sportSections, teamStories, byBreaking, mixSources, leadOf, leadPicture, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat, outletsLine, catchUp, forYou, CATCH_UP_SIZE } from './feed';
 import { withoutMuted } from './mute';
 import { withoutSources } from './settings';
 import type { Feed, Item } from './types';
@@ -134,7 +134,7 @@ describe('feed helpers', () => {
 
   it('reads the route from the URL hash', () => {
     expect(parseRoute('#/local')).toEqual({ kind: 'local' });
-    expect(parseRoute('#/discovery')).toEqual({ kind: 'discovery' });
+    expect(parseRoute('#/discovery')).toEqual({ kind: 'home' });  // the Browse tab is gone
     expect(parseRoute('#/sports')).toEqual({ kind: 'sports' });
     expect(parseRoute('#/sports/nba')).toEqual({ kind: 'sports', sub: 'nba' });
     expect(parseRoute('#/sports/NBA!')).toEqual({ kind: 'home' });
@@ -194,7 +194,7 @@ describe('feed helpers', () => {
     expect(storyPage(us, 'cn', 1)?.related.map((s) => s.item.id)).toEqual(['n']);  // a US news story: the rest of US, not politics
     expect(storyPage(us, 'cp')?.related.map((s) => s.item.id)).toEqual(['q', 'n', 'm2']);  // only one more politics story, so the page fills up from US
     expect(stories(us, 'politics').map((s) => s.item.id).sort()).toEqual(['p1', 'q']);  // a clustered story counts once, by its lead
-    expect(stories(us, 'us').map((s) => s.item.id).sort()).toEqual(['m2', 'n']);
+    expect(stories(us, 'us').map((s) => s.item.id).sort()).toEqual(['m2', 'n', 'p1', 'q']);  // US is the whole topic
   });
 
   it('keeps related Technology stories in the same chip: AI with AI, Linux with Linux, the rest with the rest', () => {
@@ -273,7 +273,8 @@ describe('pictures and sections', () => {
     const out = sections(list, undefined);
     expect(out.map((s) => s.key)).toEqual(['us', 'us-politics', 'chicago', 'world']);
     expect(out.map((s) => s.label)).toEqual(['US', 'US Politics', 'Chicago', 'World']);
-    expect(out[0]?.total).toBe(1);  // u1 only: the politics stories are in their own section
+    expect(out[0]?.total).toBe(3);  // "See all" opens the whole US chip, politics included
+    expect(out[0]?.more).toEqual([]);  // the politics stories are in their own section
     expect(out[1]).toMatchObject({ total: 2, view: 'politics', topic: 'us' });
     expect(out[2]).toMatchObject({ total: 1, route: '#/discovery/chicago' });
     expect(out[0]?.route).toBeUndefined();  // a topic with a tab has no route
@@ -303,8 +304,10 @@ describe('pictures and sections', () => {
     });
     it('puts the politics stories back into US when US Politics is hidden, and leaves them out when it is shown', () => {
       const us = (hidden: string[]) => sections(list, undefined, hidden).find((s) => s.key === 'us');
-      expect(us([])?.total).toBe(1);  // u1 only
-      expect(us(['us-politics'])?.total).toBe(2);  // u1 and p1: not lost
+      const rows = (hidden: string[]) => [us(hidden)?.lead, ...(us(hidden)?.more ?? [])].map((x) => x?.item.id).sort();
+      expect(rows([])).toEqual(['u1']);
+      expect(rows(['us-politics'])).toEqual(['p1', 'u1']);  // not lost
+      expect([us([])?.total, us(['us-politics'])?.total]).toEqual([2, 2]);  // "See all" opens the whole US chip either way
       expect(sections(list, undefined, ['us-politics']).map((s) => s.key)).not.toContain('us-politics');
     });
     it('moves a key one place and stops at the ends', () => {
@@ -363,39 +366,31 @@ describe('splitRecent', () => {
   });
 });
 
-describe('discovery', () => {
+describe('justIn', () => {
   const now = new Date('2026-11-15T12:00:00Z');
-  const mk = (id: string, published: string, sources: number, subtopic?: string) => ({
-    item: { id, title: id, url: 'https://x.test', summary: '', published, source: 's', topic: 'us' as const, subtopic },
-    cluster: sources > 1 ? { id: `c-${id}`, title: id, topic: 'us' as const, lead: id, published, sources, items: [id] } : undefined,
-    sources,
+  const mk = (id: string, published: string, source = 's') => ({
+    item: { id, title: id, url: 'https://x.test', summary: '', published, source, topic: 'us' as const }, cluster: undefined, sources: 1,
   });
-  const list = [  // newest first
-    mk('new1', '2026-11-15T11:50:00Z', 1, 'cricket'), mk('wide3', '2026-11-15T10:00:00Z', 3), mk('wide7', '2026-11-15T09:00:00Z', 7),
-    mk('top', '2026-11-15T08:00:00Z', 12, 'cricket'), mk('nfl1', '2026-11-14T08:00:00Z', 1, 'nfl'), mk('old', '2026-11-10T08:00:00Z', 9, 'cricket'),
-  ];
-  it('ranks widely covered stories by sources, leaves out the top story, and keeps Just in to the last day', () => {
-    const d = discovery(list, now);  // the top story is wide7: 'top' has more sources but has cooled for longer
-    expect(d.widely.map((s) => s.item.id)).toEqual(['top', 'wide3']);
-    expect(d.justIn.map((s) => s.item.id)).toEqual(['new1']);
-    expect(discovery([mk('old', '2026-11-01T00:00:00Z', 1)], now).justIn).toEqual([]);
-  });
-  it('leaves out everything For You shows when told what that is', () => {
+  it('lists the last day only, newest first, leaving out what For You shows', () => {
+    const list = [mk('a', '2026-11-15T11:00:00Z', 'x'), mk('b', '2026-11-15T10:00:00Z', 'y'), mk('old', '2026-11-10T08:00:00Z', 'z')];
     const onForYou = seenStories();
-    onForYou.add(list[2] as Story);  // wide7
-    onForYou.add(list[0] as Story);  // new1
-    const d = discovery(list, now, [], onForYou);
-    expect(d.widely.map((s) => s.item.id)).toEqual(['top', 'wide3']);
-    expect(d.justIn).toEqual([]);
+    onForYou.add(list[0] as Story);
+    expect(justIn(list, now, onForYou).map((s) => s.item.id)).toEqual(['b']);
   });
-  it('lets one source have at most two stories in Just in', () => {
-    const burst = [1, 2, 3, 4].map((n) => mk(`b${n}`, `2026-11-15T11:0${n}:00Z`, 1));
-    const other = { ...mk('o1', '2026-11-15T10:00:00Z', 1), item: { ...mk('o1', '2026-11-15T10:00:00Z', 1).item, source: 'other' } };
-    expect(discovery([...burst, other], now).justIn.map((s) => s.item.id)).toEqual(['b1', 'b2', 'o1']);
+  it('takes at most two from one source and five in all', () => {
+    const burst = [1, 2, 3, 4].map((n) => mk(`b${n}`, `2026-11-15T11:0${9 - n}:00Z`));
+    const others = [1, 2, 3, 4].map((n) => mk(`o${n}`, `2026-11-15T10:0${9 - n}:00Z`, `other${n}`));
+    expect(justIn([...burst, ...others], now, seenStories()).map((s) => s.item.id)).toEqual(['b1', 'b2', 'o1', 'o2', 'o3']);
   });
-  it('counts every story of a sub-topic, top story included, so a tile matches the list it opens', () => {
-    expect(discovery(list, now).corners).toEqual([]);  // cricket and NFL have the Sports tab: they are not among the four fixed tiles
-    expect(discovery([], now)).toEqual({ widely: [], justIn: [], corners: [] });
+  it('lists one event once, and nothing Following already shows', () => {
+    const titled = (id: string, title: string, source: string) => ({ ...mk(id, '2026-11-15T11:00:00Z', source), item: { ...mk(id, '2026-11-15T11:00:00Z', source).item, title } });
+    const a = titled('a', 'Senate passes the sample highway funding bill', 'x');
+    const b = titled('b', 'Senate passes sample highway funding bill', 'y');
+    const c = titled('c', 'Comet seen over northern lakes', 'z');
+    expect(justIn([a, b, c], now, seenStories()).map((s) => s.item.id)).toEqual(['a', 'c']);
+    const followed = seenStories();
+    followed.add(c);
+    expect(justIn([a, c], now, seenStories(), followed).map((s) => s.item.id)).toEqual(['a']);
   });
   it('titles sub-topics', () => {
     expect([subtopicLabel('cricket'), subtopicLabel('nfl'), subtopicLabel('f1'), subtopicLabel('soccer')]).toEqual(['Cricket', 'NFL', 'F1', 'Soccer']);
@@ -433,11 +428,7 @@ describe('sports tab helpers', () => {
     expect(subtopicsOf([mk('a', 'nfl'), mk('b', 'soccer'), mk('c', 'soccer'), mk('d')])).toEqual(['soccer', 'nfl']);
     expect(subtopicsOf([])).toEqual([]);
   });
-  it('merges a sub-topic, keeps the newest as its lead, and shows only the two fixed tiles', () => {
-    const now = new Date('2026-11-15T12:00:00Z');
-    const us = (id: string, published: string) => ({ ...mk(id, 'politics'), item: { ...mk(id, 'politics').item, topic: 'us' as const, published } });
-    const corners = discovery([us('a', '2026-11-15T09:00:00Z'), us('n', '2026-11-15T11:00:00Z'), mk('x', 'nfl'), mk('m', 'markets')], now).corners;
-    expect(corners).toEqual([]);  // Politics has its own chip; NFL and Markets have tabs
+  it('routes a sub-topic to its tab, or to a page of its own', () => {
     expect(subtopicRoute('sports', 'nfl')).toBe('#/sports/nfl');
     expect(subtopicRoute('business', 'markets')).toBe('#/discovery/markets');
   });
@@ -565,7 +556,6 @@ describe('mixSources', () => {
 });
 
 describe('World News corner', () => {
-  const now = new Date('2026-11-16T12:00:00Z');
   const mk = (id: string, topic: string, subtopic?: string, published = '2026-11-16T10:00:00Z') => ({ item: { id, title: id, url: 'https://x.test', summary: '', published, source: 's', topic: topic as 'world', subtopic }, cluster: undefined, sources: 1 });
 
   it('treats an untagged world story as the world sub-topic, and leaves a tagged or other story alone', () => {
@@ -575,77 +565,39 @@ describe('World News corner', () => {
     expect(subtopicLabel('world')).toBe('World News');
   });
 
-  it('makes no Browse tile for film sub-topics, whatever their topic', () => {
-    const list = [mk('i1', 'india', 'bollywood'), mk('i2', 'india', 'south'), mk('n1', 'sports', 'nfl')];
-    expect(discovery(list, now).corners).toEqual([]);  // no film tiles, and NFL is not one of the four
-  });
-
-  it('labels the Linux and entertainment tiles', () => {
+  it('labels the Linux and entertainment sub-topics', () => {
     expect(['linux', 'science', 'bollywood', 'south', 'hollywood'].map(subtopicLabel)).toEqual(['Linux', 'Science and Space', 'Bollywood', 'South Cinema', 'Hollywood']);
     expect(topicLabel('entertainment')).toBe('Entertainment');
   });
 
-  it('keeps entertainment out of For you and out of Browse, and routes it to the Films tab', () => {
-    const feed: Feed = { generated: '2026-11-16T11:00:00Z', items: [mk('u1', 'us').item, mk('e1', 'entertainment', 'hollywood').item, mk('e2', 'entertainment', 'south').item, mk('n1', 'sports', 'nfl').item], clusters: [] };
+  it('keeps entertainment and Science out of For you, and routes entertainment to the Films tab', () => {
+    const feed: Feed = { generated: '2026-11-16T11:00:00Z', items: [mk('u1', 'us').item, mk('e1', 'entertainment', 'hollywood').item, mk('s1', 'science', 'science').item], clusters: [] };
     expect(stories(feed, 'all').map((s) => s.item.id)).toEqual(['u1']);
-    expect(discovery(stories(feed, 'all'), now).corners).toEqual([]);  // the Films tab has them, Browse has no film tiles
-    const sci: Feed = { generated: '2026-11-16T11:00:00Z', items: [mk('u1', 'us').item, mk('s1', 'science', 'science').item], clusters: [] };
-    expect(stories(sci, 'all').map((s) => s.item.id)).toEqual(['u1']);  // Science is Browse-only
-    expect(discovery(stories(sci, 'all'), now, stories(sci, 'science')).corners.map((c) => [c.id, c.total, subtopicRoute(c.topic, c.id)])).toEqual([['science', 1, '#/discovery/science']]);
     expect(subtopicRoute('entertainment', 'south')).toBe('#/films/south');
     expect(parseRoute('#/films')).toEqual({ kind: 'films' });
     expect(parseRoute('#/films/south')).toEqual({ kind: 'films', sub: 'south' });
     expect(parseRoute('#/films/S!')).toEqual({ kind: 'home' });
   });
+});
 
-  it('has no World News tile (the World chip has the list), but its old link still resolves', () => {
-    const list = [mk('w1', 'world', undefined, '2026-11-16T09:00:00Z'), mk('g1', 'tech', 'linux', '2026-11-16T08:00:00Z'), mk('u1', 'us')];
-    const corners = discovery(list, now).corners;
-    expect(corners.some((c) => c.id === 'world')).toBe(false);
-    expect(corners.some((c) => c.id === 'linux')).toBe(true);
+describe('old Browse links', () => {
+  it('open For you, apart from a sub-topic, which keeps its page', () => {
+    for (const hash of ['#/discovery', '#/discovery/gadgets', '#/discovery/health', '#/discovery/opinion']) expect(parseRoute(hash)).toEqual({ kind: 'home' });
+    expect(parseRoute('#/discovery/world')).toEqual({ kind: 'discovery', sub: 'world' });
     expect(subtopicRoute('world', 'world')).toBe('#/discovery/world');
   });
 });
 
-describe('the fixed corners', () => {
-  const now = new Date('2026-11-16T12:00:00Z');
-  it('send an old Gadgets link to Browse', () => {
-    expect(parseRoute('#/discovery/gadgets')).toEqual({ kind: 'discovery' });
-  });
-  const sub = (id: string, topic: 'world' | 'tech' | 'science' | 'us' | 'sports' | 'business', subtopic: string | undefined, published: string) =>
-    ({ item: { id, title: id, url: 'https://x.test', summary: '', published, source: 's', topic, ...(subtopic ? { subtopic } : {}) }, cluster: undefined, sources: 1 });
-  it('are Linux then Science and Space, whatever was published last', () => {
-    const list = [
-      sub('p', 'us', 'politics', '2026-11-16T11:59:00Z'), sub('s', 'science', 'science', '2026-11-16T11:00:00Z'),
-      sub('g', 'tech', 'linux', '2026-11-16T10:00:00Z'), sub('w', 'world', undefined, '2026-11-16T09:00:00Z'),
-      sub('n', 'sports', 'nfl', '2026-11-16T11:58:00Z'), sub('b', 'business', 'markets', '2026-11-16T11:57:00Z'),
-    ];
-    const corners = discovery(list, now).corners;
-    expect(corners.map((c) => c.label)).toEqual(['Linux', 'Science and Space']);
-    expect(corners.map((c) => subtopicRoute(c.topic, c.id))).toEqual([...CORNER_ROUTES]);
-  });
-  it('send the old Health and Opinion links to Browse', () => {
-    for (const id of ['health', 'opinion']) expect(parseRoute(`#/discovery/${id}`)).toEqual({ kind: 'discovery' });
-  });
-  it('leave out a tile that has no stories', () => {
-    expect(discovery([sub('g', 'tech', 'linux', '2026-11-16T11:00:00Z')], now).corners.map((c) => c.id)).toEqual(['linux']);
-  });
-});
-
-describe('one tile per list', () => {
-  const now = new Date('2026-11-16T12:00:00Z');
-  const mk = (id: string, topic: string, published: string) => ({ item: { id, title: id, url: 'https://x.test', summary: '', published, source: 's', topic: topic as 'world', subtopic: 'science' }, cluster: undefined, sources: 1 });
-  it('joins a science copy of a World or Business story to the one Science tile', () => {
-    const list = [mk('a', 'science', '2026-11-16T10:00:00Z'), mk('b', 'world', '2026-11-16T11:00:00Z'), mk('c', 'business', '2026-11-16T09:00:00Z')];
-    const corners = discovery(list, now).corners;
-    expect(corners).toHaveLength(1);
-    expect(corners[0]).toMatchObject({ id: 'science', total: 3 });
-    expect(corners[0]?.lead.item.id).toBe('b');
-    expect(corners[0]?.topic).toBe('world');  // follows the lead
-  });
-  it('does not make a Sports tile from a sub-topic id that is also a Browse tile', () => {
-    const corners = discovery([mk('w', 'world', '2026-11-16T10:00:00Z'), mk('s', 'sports', '2026-11-16T09:00:00Z')], now).corners;
-    expect(corners.map((c) => subtopicRoute(c.topic, c.id))).toEqual(['#/discovery/science']);  // the Sports copy is not a tile: Sports has its own tab
+describe('the Science chip', () => {
+  const it1 = (id: string, topic: Item['topic'], published: string, over: Partial<Item> = {}): Item => ({ id, title: id, url: 'https://x.test/' + id, summary: '', published, source: id, topic, subtopic: 'science', ...over });
+  it('lists every story tagged science, newest first, a cluster once', () => {
+    const feed: Feed = {
+      generated: '2026-11-16T11:00:00Z',
+      items: [it1('s', 'science', '2026-11-16T09:00:00Z'), it1('w', 'world', '2026-11-16T10:00:00Z'), it1('c1', 'science', '2026-11-16T08:00:00Z', { cluster: 'c' }), it1('c2', 'us', '2026-11-16T07:00:00Z', { cluster: 'c' }), it1('n', 'us', '2026-11-16T11:00:00Z', { subtopic: undefined })],
+      clusters: [{ id: 'c', title: 'c', topic: 'us', lead: 'c2', published: '2026-11-16T08:00:00Z', sources: 2, items: ['c1', 'c2'] }],
+    };
+    expect(viewStories(feed, 'science').map((s) => s.item.id)).toEqual(['w', 's', 'c1']);
+    expect(viewStories(feed, 'world').map((s) => s.item.id)).toEqual(['w']);
   });
 });
 
@@ -860,35 +812,28 @@ describe('timeBuckets', () => {
 
 describe('Politics view', () => {
   const it1 = (id: string, topic: Item['topic'], subtopic?: string): Item => ({ id, title: id, url: 'https://x.test/' + id, summary: '', published: '2026-11-16T10:00:00Z', source: 's', topic, ...(subtopic ? { subtopic } : {}) });
-  it('is a chip after US and lists only the US stories tagged politics', () => {
-    const ids = TOPICS.map((t) => t.id);
-    expect(ids[ids.indexOf('us') + 1]).toBe('politics');
+  it('is under US and lists only the US stories tagged politics', () => {
+    expect(SUB_CHIPS.us?.map((c) => c.id)).toEqual(['us', 'politics']);
+    expect(chipFor('politics')).toBe('us');
     expect(topicLabel('politics')).toBe('Politics');
     const feed = { generated: '2026-11-16T11:00:00Z', items: [it1('a', 'us', 'politics'), it1('b', 'us'), it1('c', 'world', 'politics')], clusters: [], sources: {} } as unknown as Feed;
     expect(stories(feed, 'politics').map((s) => s.item.id)).toEqual(['a']);
-  });
-  it('splits US between the US and Politics chips, so no story is in both', () => {
-    const feed = { generated: '2026-11-16T11:00:00Z', items: [it1('a', 'us', 'politics'), it1('b', 'us'), it1('c', 'us', 'politics'), it1('d', 'us')], clusters: [], sources: {} } as unknown as Feed;
-    const us = stories(feed, 'us').map((s) => s.item.id).sort();
-    const politics = stories(feed, 'politics').map((s) => s.item.id).sort();
-    expect(us).toEqual(['b', 'd']);
-    expect(politics).toEqual(['a', 'c']);
-    expect(stories(feed, 'all').map((s) => s.item.id).sort()).toEqual(['a', 'b', 'c', 'd']);  // For you still sees every US story
+    expect(stories(feed, 'us').map((s) => s.item.id).sort()).toEqual(['a', 'b']);
   });
 });
 
-describe('Technology without Linux or AI', () => {
+describe('the views under Tech', () => {
   const t = (id: string, title: string, subtopic?: string): Item => ({ id, title, url: 'https://x.test/' + id, summary: '', published: '2026-11-16T10:00:00Z', source: 's' + id, topic: 'tech', ...(subtopic ? { subtopic } : {}) });
   const feed = { generated: '2026-11-16T11:00:00Z', items: [t('a', 'Chip maker raises $2B'), t('g', 'Best TV deals this week', 'linux'), t('h', 'OpenAI ships a new model'), t('i', 'Phone gets an AI camera mode', 'linux')], clusters: [], sources: {} } as unknown as Feed;
-  it('keeps Linux-tagged stories out of the Technology chip but not out of For you or the AI view', () => {
-    expect(stories(feed, 'tech').map((s) => s.item.id)).toEqual(['a']);  // not Linux, not AI
-    expect(stories(feed, 'all').map((s) => s.item.id).sort()).toEqual(['a', 'g', 'h', 'i']);  // Browse's Linux tile reads from here
+  it('has all of the topic in Tech, and parts of it in AI and Linux', () => {
+    expect(stories(feed, 'tech').map((s) => s.item.id).sort()).toEqual(['a', 'g', 'h', 'i']);
     expect(stories(feed, 'ai').map((s) => s.item.id).sort()).toEqual(['h', 'i']);  // an AI story is an AI story, Linux or not
+    expect(stories(feed, 'linux').map((s) => s.item.id).sort()).toEqual(['g', 'i']);
   });
-  it('leaves Linux and AI stories out of the For you Technology section', () => {
+  it('leaves Linux and AI stories out of the For you Technology section, but counts them in its "See all"', () => {
     const out = sections(stories(feed, 'all'), undefined);
     const tech = out.find((x) => x.key === 'tech');
-    expect(tech?.total).toBe(1);
+    expect(tech?.total).toBe(4);
     expect([tech?.lead, ...(tech?.more ?? [])].map((x) => x?.item.id)).toEqual(['a']);
   });
 });
@@ -896,10 +841,11 @@ describe('Technology without Linux or AI', () => {
 describe('AI view', () => {
   const item = (id: string, title: string, topic: Item['topic'] = 'tech'): Item => ({ id, title, url: 'https://x.test/' + id, summary: '', published: '2026-11-16T10:00:00Z', source: 's', topic });
 
-  it('is a chip after Technology', () => {
-    const ids = TOPICS.map((t) => t.id);
-    expect(ids[ids.indexOf('tech') + 1]).toBe('ai');
+  it('is under Tech, with Linux', () => {
+    expect(SUB_CHIPS.tech?.map((c) => c.id)).toEqual(['tech', 'ai', 'linux']);
+    expect([chipFor('ai'), chipFor('linux'), chipFor('science'), chipFor('all')]).toEqual(['tech', 'tech', 'science', 'all']);
     expect(topicLabel('ai')).toBe('AI');
+    expect(TOPICS.map((t) => t.label)).toEqual(['For you', 'US', 'World', 'India', 'Tech', 'Business', 'Science']);
   });
 
   it('recognises headlines about AI by name, not by loose words', () => {
@@ -919,7 +865,7 @@ describe('AI view', () => {
       clusters: [],
     };
     expect(stories(feed, 'ai').map((s) => s.item.id).sort()).toEqual(['a', 'd']);
-    expect(stories(feed, 'tech').map((s) => s.item.id)).toEqual(['b']);  // Technology is the rest: no AI story is in both chips
+    expect(stories(feed, 'tech').map((s) => s.item.id).sort()).toEqual(['a', 'b', 'd']);  // Tech is the whole topic
     expect(stories(feed, 'all').map((s) => s.item.id).sort()).toEqual(['a', 'b', 'c', 'd']);  // For you still sees every story
   });
 
@@ -928,7 +874,7 @@ describe('AI view', () => {
     const member = { ...item('m', 'Gemini powers the new Pixel feature'), cluster: 'c1' };
     const feed: Feed = { generated: '2026-11-16T11:00:00Z', items: [lead, member], clusters: [{ id: 'c1', title: lead.title, topic: 'tech', lead: 'l', published: lead.published, sources: 2, items: ['l', 'm'] }] };
     expect(stories(feed, 'ai').map((s) => s.item.id)).toEqual(['l']);
-    expect(stories(feed, 'tech')).toEqual([]);  // so the same story is not in Technology as well
+    expect(stories(feed, 'tech').map((s) => s.item.id)).toEqual(['l']);
   });
 });
 

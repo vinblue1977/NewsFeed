@@ -51,7 +51,7 @@ def test_sections_are_shared_out_so_a_busy_one_cannot_crowd_out_a_quiet_one(monk
     assert "h7" not in ids and len([i for i in ids if i.startswith("h")]) == onscreen.SECTION_ROWS
 
 
-def test_local_science_and_browse_lists_are_covered_and_each_id_is_listed_once() -> None:
+def test_local_science_and_sub_topic_lists_are_covered_and_each_id_is_listed_once() -> None:
     items = [
         row("loc", "local", 40),
         row("sci", "science", 50, "science"),
@@ -102,29 +102,30 @@ def test_linux_stories_get_a_page_of_pictures_and_stay_out_of_the_technology_sec
     newer = [row("t1", "tech", 1), row("t2", "tech", 2)]  # the Technology section's one row, and a full Technology page
     linux = [row(f"g{n}", "tech", 10 + n, "linux") for n in range(2)]
     ids = on_screen([*newer, *linux], [], NOW)
-    assert {"g0", "g1"} <= set(ids)  # the Linux tile's first page is covered
+    assert {"g0", "g1"} <= set(ids)  # the Linux view's first page is covered
     assert ("tech", None, "linux") in onscreen.SECTIONS  # the Technology section leaves Linux out
 
 
-def test_the_technology_chip_gets_its_own_first_page_when_linux_stories_are_newer(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_ai_view_gets_its_own_first_page_when_the_tech_chips_is_full_of_newer_stories(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(onscreen, "PAGE", 2)
     monkeypatch.setattr(onscreen, "SUB_ROWS", 0)
     monkeypatch.setattr(onscreen, "SECTION_ROWS", 0)
-    linux = [row(f"g{n}", "tech", n, "linux") for n in range(4)]  # newer than every plain tech story
-    plain = [row(f"t{n}", "tech", 20 + n) for n in range(3)]
-    ids = on_screen([*linux, *plain], [], NOW)
-    assert {"t0", "t1"} <= set(ids)  # the chip's first page gets pictures, not the Linux rows ahead of it
+    plain = [{**row(f"t{n}", "tech", n), "title": "A new chip design"} for n in range(3)]
+    ai = [{**row(f"a{n}", "tech", 20 + n), "title": "OpenAI ships a model"} for n in range(3)]
+    ids = on_screen([*plain, *ai], [], NOW)
+    assert {"t0", "t1", "a0", "a1"} <= set(ids)
+    assert "a2" not in ids
 
 
-def test_ai_stories_get_the_ai_chips_pictures_and_the_technology_chip_keeps_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_science_chip_covers_stories_tagged_science_from_other_feeds(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(onscreen, "PAGE", 2)
     monkeypatch.setattr(onscreen, "SUB_ROWS", 0)
-    monkeypatch.setattr(onscreen, "SECTION_ROWS", 1)
-    ai = [{**row(f"a{n}", "tech", n), "title": "OpenAI ships a model"} for n in range(4)]  # newer than every other tech story
-    plain = [{**row(f"t{n}", "tech", 20 + n), "title": "A new chip design"} for n in range(3)]
-    ids = on_screen([*ai, *plain], [], NOW)
-    assert {"a0", "a1"} <= set(ids)  # the AI chip's first page
-    assert {"t0", "t1"} <= set(ids)  # the Technology chip's first page is not crowded out by AI stories
+    monkeypatch.setattr(onscreen, "SECTION_ROWS", 0)
+    newer = [row(f"u{n}", "us", n) for n in range(1, 3)]  # they fill the US chip's first page
+    tagged = row("s", "us", 10, "science")
+    assert "s" in on_screen([*newer, tagged], [], NOW)
 
 
 def test_a_headline_about_ai_is_recognised_like_the_app_does() -> None:
@@ -147,12 +148,10 @@ def test_a_story_is_ai_when_a_headline_in_its_cluster_is_even_if_the_lead_is_not
     monkeypatch.setattr(onscreen, "SECTION_ROWS", 0)
     lead = {**row("l", "tech", 1, cluster="c1"), "title": "Google unveils a new Pixel feature"}
     member = {**row("m", "tech", 2, cluster="c1"), "title": "Gemini powers the new Pixel feature"}
-    plain = {**row("p", "tech", 3), "title": "A new chip design"}
+    plain = {**row("p", "tech", 0.5), "title": "A new chip design"}  # takes the Tech chip's one row
     clusters = [{"id": "c1", "topic": "tech", "lead": "l", "sources": 2, "items": ["l", "m"]}]
     ids = on_screen([lead, member, plain], clusters, NOW)
-    assert ids.index("p") < len(ids) and {"l", "p"} <= set(
-        ids
-    )  # the cluster is on the AI chip's page, the plain story on Technology's
+    assert {"l", "p"} <= set(ids)  # the cluster is on the AI view's page
 
 
 def test_the_ai_patterns_match_the_apps_copy_in_feed_ts() -> None:

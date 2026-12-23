@@ -70,12 +70,11 @@ const SCREENS: [string, string, string[]][] = [
   ['Sports', '/#/sports', ['Testville Otters', 'Northland 180/4', 'Sample Open', 'My schedule', 'Otters rally late']],
   ['Showbiz', '/#/films', ['Teaser lands', 'Studio dates']],
   ['Markets', '/#/markets', ['Sample Widgets', 'Upcoming earnings', 'Stocks drift']],
-  ['Browse', '/#/discovery', ['Corners of the feed', 'Linux']],
   ['Settings', '/#/settings', ['News sources', 'Source health', 'Notifications']],
   ['Quote', '/#/quote/ZZTA', ['Previous close', 'Next earnings']],
   ['Story', '/#/story/c1', ['Full coverage', 'Related']],
   ['Old article link', '/#/read/us1', ['Open at']],
-  ['Browse sub-topic', '/#/discovery/linux', ['Kernel tinkerers']],
+  ['Sub-topic', '/#/discovery/linux', ['Kernel tinkerers']],
   ['Sports sub-topic', '/#/sports/nfl', ['Otters rally late', 'Testville Otters']],
   ['Showbiz sub-topic', '/#/films/south', ['Teaser lands']],
 ];
@@ -94,7 +93,7 @@ for (const [name, path, texts] of SCREENS) {
 
 test('the tab bar reaches every tab', async ({ page }) => {
   await page.goto('/');
-  for (const name of ['Local', 'Sports', 'Showbiz', 'Markets', 'Browse', 'For you']) {
+  for (const name of ['Local', 'Sports', 'Showbiz', 'Markets', 'For you']) {
     await tab(page, name).click();
     await expect(heading(page, name)).toBeVisible();
     await expect(tab(page, name)).toHaveAttribute('aria-current', 'page');
@@ -104,10 +103,15 @@ test('the tab bar reaches every tab', async ({ page }) => {
 test('each For you chip renders', async ({ page }) => {
   await page.goto('/');
   const chips = page.getByRole('navigation', { name: 'Topics' });
-  for (const [chip, text] of [['US', 'invented lighthouse'], ['Politics', 'mock forum'], ['World', 'ferry service'], ['India', 'monsoon museum'], ['Technology', 'pocket gadget'], ['AI', 'imaginary postcards'], ['Business', 'sample retailer']] as const) {
+  for (const [chip, sub, text] of [
+    ['US', 'All', 'invented lighthouse'], ['US', 'Politics', 'mock forum'], ['World', '', 'ferry service'], ['India', '', 'monsoon museum'],
+    ['Tech', 'All', 'pocket gadget'], ['Tech', 'AI', 'imaginary postcards'], ['Tech', 'Linux', 'Kernel tinkerers'], ['Business', '', 'sample retailer'],
+  ] as const) {
     await chips.getByRole('button', { name: chip, exact: true }).click();
+    if (sub) await page.getByRole('group').getByRole('button', { name: sub, exact: true }).click();
     await expect(page.getByText(text).first()).toBeVisible();
-    await checkScreen(page, chip);
+    if (sub === 'Linux') await expect(page.getByRole('table', { name: 'Linux kernel releases' })).toBeVisible();
+    await checkScreen(page, `${chip} ${sub}`);
   }
 });
 

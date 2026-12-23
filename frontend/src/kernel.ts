@@ -1,4 +1,4 @@
-/** The Linux kernel's current releases (data/kernel.json): three rows for the Technology list. */
+/** The Linux kernel's current releases (data/kernel.json): three rows for the Linux list under the Tech chip. */
 export interface KernelRow {
   branch: string;
   version: string;
