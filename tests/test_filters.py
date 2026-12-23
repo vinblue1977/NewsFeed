@@ -81,7 +81,6 @@ def test_promotional_titles_are_blocked(title: str) -> None:
     "url",
     [
         "https://www.cnbc.com/investingclub/2026/12/11/were-trimming-our-position.html",
-        "https://www.tomsguide.com/sales-events/21-splurge-worthy-gifts",
         "https://www.nbcnews.com/select/shopping/best-last-minute-gifts-rcna1",
         "https://www.cnn.com/cnn-underscored/reviews/best-headphones",
         "https://www.example.com/deals/tv-sale",
@@ -185,80 +184,6 @@ def test_cnbc_club_trades_are_promo_even_through_google_news(title: str) -> None
     assert block_reason(story(title, "https://news.google.com/rss/articles/x", domain="cnbc.com")) == "promo"
 
 
-SG = "https://www.slashgear.com/2000000/some-post/"
-
-
-@pytest.mark.parametrize(
-    "title",
-    [
-        "4 Bosch Tools With Deep Discounts At Acme Tools In December 2026",
-        "4 Husky Hand Tools With Deep Discounts In December 2026",
-        "5 DeWalt Tool Sets Under $300 That Make A Great Holiday Gift",
-    ],
-)
-def test_slashgear_deal_posts_are_promo(title: str) -> None:
-    assert block_reason(story(title, SG, domain="slashgear.com")) == "promo"
-
-
-@pytest.mark.parametrize(
-    "title",
-    [
-        "Gator Blades Vs. Mulching Blades: Which Is Best For Your Lawn?",
-        "Why Hawaii Has Interstate Highways (Even Though It's Not Connected To Other States)",
-        "Why Are Gas Stations Built So Close To Each Other?",
-        "Can You Sharpen Your Robot Lawn Mower's Blades?",
-        "What's The Difference Between Michelin X-Ice And Pilot Alpin Winter Tires?",
-    ],
-)
-def test_slashgear_evergreen_explainers_are_noise(title: str) -> None:
-    assert block_reason(story(title, SG, domain="slashgear.com")) == "noise"
-
-
-@pytest.mark.parametrize(
-    "title",
-    [
-        "6 Ways You Can Make Android More Like iOS",
-        "What Is A 'Downtime Contact' On iPhone?",
-        "The Tesla Model Y Comes In Dead Last Via This Major Vehicle Inspection Report",
-        "China's Newest Humanoid Robot Is Built For The Battlefield",
-        "FTC Says Scammers Are Using New Tech To Impersonate Grandkids",
-        "Elon Musk's Gift To The Smithsonian Is A Falcon 9 Booster",
-        "Can You Use Apple CarPlay In The New Mustang? Ford Confirms",
-        "Best Wifi Routers For Gaming In 2026",
-    ],
-)
-def test_slashgear_real_tech_passes(title: str) -> None:
-    assert block_reason(story(title, SG, domain="slashgear.com")) is None
-
-
-@pytest.mark.parametrize(
-    "title",
-    [
-        "How Much Could A Toyota Camry Hybrid Battery Cost To Replace?",
-        "Buying A Car Battery At Costco? Here's How Much You Save",
-        "How To Tint Your Car Windows Without Getting A Ticket",
-        "Why Your Car's Paint Chips Faster In Winter",
-        "Ford's Affordable New Frontline Truck Is A Pickup Without All The Bells & Whistles",
-        "12 Brands Owned By John Deere",
-        "What Does A Red Flag With A Yellow Cross Mean In Boating?",
-    ],
-)
-def test_slashgear_car_lawn_and_boat_filler_is_noise(title: str) -> None:
-    assert block_reason(story(title, SG, domain="slashgear.com")) == "noise"
-
-
-def test_slashgear_tech_rule_reads_the_title_not_the_summary() -> None:
-    item = story("Why Your Mulching Mower Keeps Leaving Grass", SG, domain="slashgear.com")
-    item["summary"] = "Check your phone app, your Google calendar and your Windows laptop before you mow."
-    assert block_reason(item) == "noise"
-
-
-def test_slashgear_rules_do_not_apply_to_other_sites() -> None:
-    assert block_reason(story("Why the Fed held rates", "https://www.reuters.com/a", domain="reuters.com")) is None
-    verge = story("Apple vs. Epic: Which side won the ruling", "https://www.theverge.com/a", domain="theverge.com")
-    assert block_reason(verge) is None
-
-
 def test_finance_discount_titles_pass_on_other_sites() -> None:
     intel = story("Intel shares trade at a deep discount to TSMC", "https://www.reuters.com/a", domain="reuters.com")
     assert block_reason(intel) is None
@@ -312,44 +237,6 @@ def test_viewing_guides_and_live_pages_are_noise(title: str) -> None:
 )
 def test_real_stories_with_live_or_watch_words_pass(title: str) -> None:
     assert block_reason(story(title, "https://example.com/2026/12/11/x")) is None
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "/entertainment/netflix/netflix-top-10-movies",
-        "/entertainment/sports/watch-renegades-vs-scorchers",
-        "/home/kitchen-dining/batch-cooking",
-        "/home/15-small-upgrades-to-make-your-home-warmer",
-        "/wellness/workouts/5-mobility-moves",
-        "/wellness/running/361-mega-3-pro-review",
-        "/entertainment",
-        "/home/",
-        "/home/smart-homes-guide",  # a lookalike, not the smart-home section
-        "/Wellness/Workouts/5-mobility-moves",
-    ],
-)
-def test_tomsguide_lifestyle_sections_are_blocked_as_noise(path: str) -> None:
-    assert block_reason(story("A headline", "https://www.tomsguide.com" + path)) == "noise"
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "/gaming/gta-6-online-is-unlikely-to-arrive-until-next-summer",
-        "/phones/iphones/iphone-18-rumors",
-        "/computing/windows-operating-systems/microsoft-releases-emergency-patch",
-        "/ai/google-gemini/gemini-models-transcribe-audio",
-        "/tvs/what-are-rgb-tvs",
-        "/audio/earbuds/soundpeats-cc3-pro-review",
-        "/home/smart-home/apple-homeview-gets-a-major-update",
-        "/wellness/smartwatches/third-party-garmin-app",
-        "/wellness/fitness-trackers/oura-style-ring-review",
-        "/homepage-redesign-explained",
-    ],
-)
-def test_tomsguide_tech_sections_are_kept(path: str) -> None:
-    assert block_reason(story("A headline", "https://www.tomsguide.com" + path)) is None
 
 
 @pytest.mark.parametrize(

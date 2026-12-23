@@ -2157,29 +2157,6 @@ def test_the_weather_search_drops_watch_video_pages_but_keeps_storm_stories() ->
     assert status["us-weather"]["filtered"] == 2
 
 
-def test_tom_s_guide_shopping_posts_are_dropped_and_its_news_stays() -> None:
-    dropped = (
-        "Huge Roku TV sale at Best Buy: score these smart 4K TVs from $99",
-        "5 Kindle deals that are guaranteed to arrive before Christmas",
-        "Superloop's NBN Super Speed Sale just got extended - save up to AU$180",
-        "iPad Air hits an all-time low price: 25% off at Amazon, SALE ends tonight",
-        "Use this coupon code for the new iPhone case",
-    )
-    kept = (
-        "15 last-minute tech gifts that won't look like you panicked",
-        "Siri AI just got usage limits with iOS 27.3",
-        "Apple and Google strike AI deal for Siri",
-        "Intel chip sale to the US government",
-        "Samsung Galaxy S27 sale of record-breaking phones",
-        "Why a good night's sleep beats any mattress discount code",
-    )
-    docs = rss(
-        *((t, f"https://x.example/{n}", "", f"Fri, 13 Nov 2026 {11 - n:02d}:00:00 GMT") for n, t in enumerate((*dropped, *kept)))
-    )
-    items, _ = collect([_real("tomsguide")], now=NOW, fetcher=lambda url: docs)
-    assert sorted(i["title"] for i in items) == sorted(kept)
-
-
 @pytest.mark.parametrize(
     ("title", "news_only", "kept"),
     [
@@ -2219,3 +2196,15 @@ def test_an_alert_notice_with_a_summary_keeps_its_bare_title() -> None:
 
     assert screen(item, source, _rules())[0] is None
     assert screen({**item, "summary": ""}, source, _rules())[0] is not None
+
+
+def test_a_removed_sources_stored_story_goes_and_a_linux_one_moves_to_its_tile() -> None:
+    """The Gadgets sources are gone (their stored stories must not linger), and a stored Linux story gets the new tile tag."""
+    old = {**_story(1), "source_id": "engadget", "source": "Engadget", "topic": "tech", "subtopic": "gadgets"}
+    linux = {**_story(2), "source_id": "phoronix", "source": "Phoronix", "topic": "tech", "subtopic": "gadgets"}
+    by_id = {s.id: s for s in SOURCES}
+    assert not {"ars-gadgets", "engadget", "tomsguide", "slashgear"} & set(by_id)
+    general = {**_story(3), "source_id": "ars", "source": "Ars Technica", "topic": "tech", "subtopic": "gadgets"}
+    items: list[dict[str, Any]] = []
+    carry_over(items, {"phoronix": {"ok": True}, "ars": {"ok": True}}, [old, linux, general], now=NOW, sources=SOURCES)
+    assert sorted((i["source_id"], i.get("subtopic")) for i in items) == [("ars", None), ("phoronix", "linux")]

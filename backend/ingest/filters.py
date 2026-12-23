@@ -60,25 +60,10 @@ PAID_PATHS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
-# Tom's Guide lifestyle sections in a tech feed (streaming picks, cooking and lawn care, workouts and diets), dropped whole by
-# choice. Smart-home, smartwatch, fitness-tracker and smart-ring pages, and the gaming, phones, computing, TV, audio and AI
-# sections, are tech and stay.
-LIFESTYLE_PATHS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    (
-        "tomsguide.com",
-        re.compile(
-            r"^/(?:entertainment|home(?!/smart-home(?:/|$))|wellness(?!/(?:smartwatches|fitness-trackers|smart-rings)(?:/|$)))(?:/|$)",
-            re.IGNORECASE,
-        ),
-    ),
-)
-
-
 # (domain, path regex) for sections of a news site that are not news: shopping and deal posts, a stock-picking club's own trades,
 # fantasy-sports advice and evergreen teaching pages.
 NOISE_PATHS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("cnbc.com", re.compile(r"^/investingclub/", re.IGNORECASE)),  # CNBC Investing Club: "We're trimming our position in..."
-    ("tomsguide.com", re.compile(r"^/sales-events/", re.IGNORECASE)),
     ("nbcnews.com", re.compile(r"^/select/", re.IGNORECASE)),  # NBC Select: shopping
     ("cnn.com", re.compile(r"/cnn-underscored/", re.IGNORECASE)),  # CNN Underscored: shopping
     ("espn.com", re.compile(r"^/fantasy/", re.IGNORECASE)),
@@ -105,30 +90,6 @@ PROMO_TITLE = re.compile(
     r"|\bBlack Friday price\b|\bstocking stuffers\b|\bgifts under [$£€]\d|\bdiscounts? on Amazon\b"
     r"|\bbest (?!time\b).{0,60}\bto buy\b"  # not "the best time to buy a house"
     r"|^\d+\+ .{0,40}\bgifts\b|^(?:the )?best .{0,60}\bgifts\b|\blast-minute gifts\b",
-    re.IGNORECASE,
-)
-# SlashGear-only titles (a site that mixes real news with filler). Deals and gift lists are promo; evergreen explainers are noise.
-SLASHGEAR_PROMO_TITLE = re.compile(
-    r"\bdeep discounts?\b"  # "4 Husky Hand Tools With Deep Discounts In December 2026"
-    r"|\bunder [$£€]\d[\d,]* .{0,60}\bgifts?\b|\bgift (?:guide|ideas?)\b|\bgreat .{0,20}\bgifts?\b",
-    re.IGNORECASE,
-)
-# SlashGear is mostly car, lawn and how-to filler: keep a story only if its TITLE names a real tech term (the summary mentions
-# phones, windows and apps in car pieces too). Ambiguous words are tightened: "windows" only as the OS, "chip" only as silicon.
-SLASHGEAR_TECH_TITLE = re.compile(
-    r"\b(?:android|iphones?|ipads?|ios|apple|google|samsung|galaxy|pixel|tesla|evs?|robots?|robotaxis?|humanoids?|ai|openai|chatgpt"
-    r"|waymo|spacex|starlink|nasa|satellites?|laptops?|tablets?|smartphones?|phones?|windows (?:1\d|xp|update)|microsoft|nvidia"
-    r"|chipsets?|processors?|cpus?|gpus?|vr|headsets?|smartwatch(?:es)?|wi-?fi|routers?|usb|bluetooth|oled|software|firmware"
-    r"|gadgets?|scams?|hack(?:ers?|ed)?|cyber\w*|fcc|ftc|tiktok|musk|autonomous|self-driving|lidar|5g"
-    r"|xbox|playstation|ps5|switch 2"
-    r"|nintendo|gaming|streaming|smart home|cameras?|drones?)\b",
-    re.IGNORECASE,
-)
-SLASHGEAR_NOISE_TITLE = re.compile(
-    r"\bvs\.? .{1,80}: which\b"  # "Thick Vs. Thin: Which String Trimmer Line Is Best For Yard Work?"
-    r"|^why (?:are|do|does|did) .{0,100}\?$"  # "Why Are Gas Stations Built So Close To Each Other?"
-    r"|^why [^?]{0,60}\bhas (?!been\b|just\b|decided\b|recalled\b)"  # "Why Hawaii Has Interstate Highways (...)"
-    r"|^can you (?:diy|sharpen)\b|^what(?:'|’)s the difference between\b",
     re.IGNORECASE,
 )
 # CNBC Investing Club's own trades, also when the link is a Google News one (the URL path check then cannot see them).
@@ -202,7 +163,7 @@ def _out_of_season(item: dict[str, Any]) -> bool:
 # clip with nothing to read: dropped. One with a summary stays, folded into its article's story when there is one (cluster.py).
 VIDEO_PATH = re.compile(r"/videos?/", re.IGNORECASE)
 
-_PROMO_SITES = frozenset({"cnbc.com", "tomsguide.com", "nbcnews.com", "cnn.com"})
+_PROMO_SITES = frozenset({"cnbc.com", "nbcnews.com", "cnn.com"})
 
 
 NON_LATIN_SHARE = (
@@ -226,15 +187,6 @@ def low_value_reason(item: dict[str, Any], domains: list[str], path: str) -> str
     for domain in domains:
         if host_matches(domain, {"cnbc.com"}) and CLUB_TITLE.search(title):
             return "promo"
-        if host_matches(domain, {"slashgear.com"}):
-            if SLASHGEAR_PROMO_TITLE.search(title):
-                return "promo"
-            if SLASHGEAR_NOISE_TITLE.search(title):
-                return "noise"
-            if not SLASHGEAR_TECH_TITLE.search(title):
-                return "noise"
-        if any(host_matches(domain, {site}) and pattern.search(path) for site, pattern in LIFESTYLE_PATHS):
-            return "noise"
         for site, pattern in NOISE_PATHS:
             if host_matches(domain, {site}) and pattern.search(path):
                 return "promo" if site in _PROMO_SITES else "noise"

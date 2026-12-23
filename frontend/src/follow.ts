@@ -1,6 +1,6 @@
 import { subtopicLabel, subtopicOf, subtopicRoute, type Story } from './feed';
 
-/** Followed topics and keywords, kept on the device as plain strings in settings: "topic:gadgets" or "kw:US election,midterms". */
+/** Followed topics and keywords, kept on the device as plain strings in settings: "topic:linux" or "kw:US election,midterms". */
 export const FOLLOW_PER_GROUP = 5;
 export const MAX_FOLLOWS = 20;
 export const MAX_WORDS = 8;
