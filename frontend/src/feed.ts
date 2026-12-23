@@ -14,7 +14,7 @@ export const TOPICS: { id: HomeView; label: string }[] = [
   { id: 'business', label: 'Business' },
 ];
 
-/** Topics with a tab of their own (Local, Sports, Entertainment) or only Browse (Science, Health, Opinion): `stories(feed, 'all')` (For You) leaves them out. */
+/** Topics with a tab of their own (Local, Sports, Entertainment) or only Browse (Science) or no tile at all (Health, Opinion): `stories(feed, 'all')` (For You) leaves them out. */
 const TAB_ONLY_TOPICS: ReadonlySet<string> = new Set(['local', 'sports', 'entertainment', 'science', 'health', 'opinion']);
 const LABELS = new Map<string, string>([...TOPICS.map((t) => [t.id, t.label] as const), ['local', 'Local'], ['sports', 'Sports'], ['entertainment', 'Entertainment'], ['science', 'Science'], ['health', 'Health'], ['opinion', 'Opinion'], ['chicago', 'Chicago']]);
 const STALE_AFTER_MS = 3 * 60 * 60 * 1000;
@@ -562,9 +562,9 @@ export interface Corner {
 }
 
 export const DISCOVERY_PER_SECTION = 5;
-/** The Browse "Corners of the feed", in this order: Gadgets, Science and Space, Opinion, Health. Fixed, not the most recently active:
+/** The Browse "Corners of the feed", in this order: Gadgets, Science and Space. Fixed, not the most recently active:
  * the other topics have a tab, a chip (Politics, Technology), a For You section or a strip of their own. A tile with no stories is left out. */
-export const CORNER_ROUTES = ['#/discovery/gadgets', '#/discovery/science', '#/discovery/opinion', '#/discovery/health'] as const;
+export const CORNER_ROUTES = ['#/discovery/gadgets', '#/discovery/science'] as const;
 
 const JUST_IN_PER_SOURCE = 2;  // so one outlet's burst cannot fill "Just in"
 
@@ -572,8 +572,8 @@ const JUST_IN_PER_SOURCE = 2;  // so one outlet's burst cannot fill "Just in"
  * - widely: stories from the last day that several sources cover, most sources first (ties: newest)
  * - justIn: the newest stories from the last day not already above, at most JUST_IN_PER_SOURCE from one source
  *   Both leave out what For You shows (`onForYou`, from `forYou`); without it, only the top story is left out.
- * - corners: the four fixed sub-topics (CORNER_ROUTES), each with its newest story and its story count. These use every story
- *   in the feed (any age, top story included; `extraList` adds the Browse-only science, health and opinion stories, which are not in `list`), so a tile's count
+ * - corners: the fixed sub-topics (CORNER_ROUTES), each with its newest story and its story count. These use every story
+ *   in the feed (any age, top story included; `extraList` adds the science, health and opinion stories, which are not in `list`), so a tile's count
  *   matches the list it opens. */
 export function discovery(list: Story[], now: Date, extraList: Story[] = [], onForYou?: Seen): { widely: Story[]; justIn: Story[]; corners: Corner[] } {
   const rest = recentOnly(onForYou ? list : withoutTop(list, topStory(list, now)), now);
@@ -598,7 +598,7 @@ export function discovery(list: Story[], now: Date, extraList: Story[] = [], onF
     const id = subtopicOf(s.item);
     if (!id || FILM_ORDER.includes(id)) continue;  // the Films tab has these; an `india`-topic film story must not make a Browse tile of its own
     const key = subtopicRoute(s.item.topic, id);  // one tile per list it opens: a science copy of a World or Business story joins the Science tile, not a tile of its own
-    if (!(CORNER_ROUTES as readonly string[]).includes(key)) continue;  // only the four fixed tiles are ever shown
+    if (!(CORNER_ROUTES as readonly string[]).includes(key)) continue;  // only the fixed tiles are ever shown
     const have = byKey.get(key);
     if (!have) byKey.set(key, { id, label: subtopicLabel(id), topic: s.item.topic, lead: s, total: 1 });
     else {

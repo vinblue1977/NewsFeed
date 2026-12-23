@@ -406,7 +406,7 @@ function DiscoveryScreen({ feed, loaded, failed, now, sub, shown, onMore, onOpen
   const all = useMemo(() => (feed ? stories(feed, 'all') : []), [feed]);
   const sportsAll = useMemo(() => (feed ? stories(feed, 'sports') : []), [feed]);
   const filmAll = useMemo(() => (feed ? stories(feed, 'entertainment') : []), [feed]);  // Browse has no film tiles now; this only sends an old bookmarked film link to the Films tab
-  const browseOnlyAll = useMemo(() => (feed ? [...stories(feed, 'science'), ...stories(feed, 'health'), ...stories(feed, 'opinion')] : []), [feed]);  // Browse-only (science, health, opinion): not in For you
+  const browseOnlyAll = useMemo(() => (feed ? [...stories(feed, 'science'), ...stories(feed, 'health'), ...stories(feed, 'opinion')] : []), [feed]);  // not in For you; health and opinion have no tile, only an old link or a follow opens them
   const onForYou = useMemo(() => (feed ? forYou(feed, all, now, hiddenSections, sectionOrder).seen : undefined), [feed, all, now, hiddenSections, sectionOrder]);  // Browse is "beyond your top stories": nothing For You already shows
   const found = useMemo(() => discovery(all, now, browseOnlyAll, onForYou), [all, browseOnlyAll, now, onForYou]);
   const inSub = useMemo(() => {

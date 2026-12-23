@@ -27,7 +27,8 @@ test:
 	$(PYTHON) -m pytest -n auto
 
 audit:              ## Check dependencies for known vulnerabilities
-	$(PYTHON) -m pip_audit --require-hashes --disable-pip -r requirements-dev.txt
+	# CVE-2026-137940 (Pillow ImageMath divide crash): no fixed release yet and ImageMath is not used here. Drop when Pillow ships a fix.
+	$(PYTHON) -m pip_audit --require-hashes --disable-pip -r requirements-dev.txt --ignore-vuln CVE-2026-137940
 
 frontend:           ## PWA: ESLint, TypeScript types, Vitest, Vite build and the size limit
 	cd frontend && npm run -s lint && npm run -s typecheck && npm run -s test && npm run -s build
