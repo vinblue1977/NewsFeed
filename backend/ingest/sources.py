@@ -368,11 +368,11 @@ SOURCES: tuple[Source, ...] = (
     _s("bbc-science", "BBC News", "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", "science", "science"),
     _s("guardian-science", "The Guardian", "https://www.theguardian.com/science/rss", "science", "science"),
     _s("npr-science", "NPR", "https://feeds.npr.org/1007/rss.xml", "science", "science"),
-    # Health (Browse tile only)
+    # Health (no Browse tile; an old link or a follow lists it)
     _s("npr-health", "NPR", "https://feeds.npr.org/1128/rss.xml", "health", "health"),
     _s("bbc-health", "BBC News", "https://feeds.bbci.co.uk/news/health/rss.xml", "health", "health"),
     _s("guardian-health", "The Guardian", "https://www.theguardian.com/society/health/rss", "health", "health"),
-    # Opinion (Browse tile only)
+    # Opinion (no Browse tile; an old link or a follow lists it)
     _s("guardian-opinion", "The Guardian", "https://www.theguardian.com/us/commentisfree/rss", "opinion", "opinion"),
     _s("thehill-opinion", "The Hill", "https://thehill.com/opinion/feed/", "opinion", "opinion"),
     _s(

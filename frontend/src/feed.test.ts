@@ -619,7 +619,7 @@ describe('the fixed corners', () => {
     expect(corners.map((c) => c.label)).toEqual(['Gadgets', 'Science and Space']);
     expect(corners.map((c) => subtopicRoute(c.topic, c.id))).toEqual([...CORNER_ROUTES]);
   });
-  it('give health and opinion no tile, keep them out of For you, and still open an old link', () => {
+  it('give health and opinion no tile, keep them out of For you, and still parse an old link', () => {
     const feed: Feed = { generated: '2026-11-16T11:00:00Z', items: [sub('u', 'us', undefined, '2026-11-16T10:00:00Z').item, sub('h', 'health', 'health', '2026-11-16T10:00:00Z').item, sub('o', 'opinion', 'opinion', '2026-11-16T10:00:00Z').item], clusters: [] };
     expect(stories(feed, 'all').map((s) => s.item.id)).toEqual(['u']);
     const extra = [...stories(feed, 'health'), ...stories(feed, 'opinion')];

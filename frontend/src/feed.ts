@@ -14,7 +14,7 @@ export const TOPICS: { id: HomeView; label: string }[] = [
   { id: 'business', label: 'Business' },
 ];
 
-/** Topics with a tab of their own (Local, Sports, Entertainment) or only Browse (Science, Health, Opinion): `stories(feed, 'all')` (For You) leaves them out. */
+/** Topics with a tab of their own (Local, Sports, Entertainment) or only Browse (Science) or no tile at all (Health, Opinion): `stories(feed, 'all')` (For You) leaves them out. */
 const TAB_ONLY_TOPICS: ReadonlySet<string> = new Set(['local', 'sports', 'entertainment', 'science', 'health', 'opinion']);
 const LABELS = new Map<string, string>([...TOPICS.map((t) => [t.id, t.label] as const), ['local', 'Local'], ['sports', 'Sports'], ['entertainment', 'Entertainment'], ['science', 'Science'], ['health', 'Health'], ['opinion', 'Opinion'], ['chicago', 'Chicago']]);
 const STALE_AFTER_MS = 3 * 60 * 60 * 1000;
@@ -573,7 +573,7 @@ const JUST_IN_PER_SOURCE = 2;  // so one outlet's burst cannot fill "Just in"
  * - justIn: the newest stories from the last day not already above, at most JUST_IN_PER_SOURCE from one source
  *   Both leave out what For You shows (`onForYou`, from `forYou`); without it, only the top story is left out.
  * - corners: the fixed sub-topics (CORNER_ROUTES), each with its newest story and its story count. These use every story
- *   in the feed (any age, top story included; `extraList` adds the Browse-only science, health and opinion stories, which are not in `list`), so a tile's count
+ *   in the feed (any age, top story included; `extraList` adds the science, health and opinion stories, which are not in `list`), so a tile's count
  *   matches the list it opens. */
 export function discovery(list: Story[], now: Date, extraList: Story[] = [], onForYou?: Seen): { widely: Story[]; justIn: Story[]; corners: Corner[] } {
   const rest = recentOnly(onForYou ? list : withoutTop(list, topStory(list, now)), now);
