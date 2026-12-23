@@ -15,6 +15,7 @@ cdk.context.json
 # Frontend
 node_modules/
 frontend/dist/
+frontend/test-results/
 
 # Secrets and local config
 .env
