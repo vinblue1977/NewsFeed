@@ -1,8 +1,9 @@
-import { Fragment, type ComponentChildren } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { Fragment, toChildArray, type ComponentChildren } from 'preact';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { loadEarnings, loadFeed, loadKernel, loadOnThisDay, loadSchedule, loadScores, loadWatchlist, loadWeather, requestRefresh, watchlistAlerts, watchlistSymbols } from './api';
 import { formatAlerts, parseAlertText, type PriceAlert } from './alerts';
+import { chipScrollLeft } from './chips';
 import { useChrome } from './chrome';
 import { type Kernel, kernelFresh, kernelTitle } from './kernel';
 import { type Fact, factFor, type OnThisDay } from './onthisday';
@@ -293,6 +294,21 @@ function TabBar({ hidden = false, current = 'home' }: { hidden?: boolean; curren
       {link('discovery', '#/discovery', BROWSE)}
     </nav>
   );
+}
+
+/** A row of filter chips that scrolls sideways. When it opens, or the selection changes, the selected chip is brought into view
+ * by scrolling the row only (scrollIntoView could move the page too). */
+function ChipRow({ label, selected, children }: { label: string; selected: string | undefined; children: ComponentChildren }) {
+  const row = useRef<HTMLElement>(null);
+  const count = toChildArray(children).length;  // the sub-topic chips arrive with the feed
+  useLayoutEffect(() => {
+    const nav = row.current;
+    const chip = nav?.querySelector('button.on');
+    if (!nav || !chip) return;
+    const box = chip.getBoundingClientRect();
+    nav.scrollLeft = chipScrollLeft({ scrollLeft: nav.scrollLeft, width: nav.clientWidth }, { left: box.left - nav.getBoundingClientRect().left, width: box.width });
+  }, [selected, count]);
+  return <nav ref={row} class="chips" aria-label={label}>{children}</nav>;
 }
 
 /** The gear at the top right of each tab's header: Settings is not a tab. */
@@ -656,13 +672,13 @@ function SportsScreen({ feed, scores, schedule, scheduleCollapsed, onToggleSched
   return (
     <div class="wrap">
       <header class="hdr"><div><div class="e">Scores and stories</div><h1>Sports</h1></div><div class="hact">{sub && <FollowButton sub={sub} following={following} onFollow={onFollow} />}<SettingsLink /></div></header>
-      <nav class="chips" aria-label="Sports">
+      <ChipRow label="Sports" selected={sub}>
         <button type="button" class={!sub ? 'on' : ''} aria-pressed={!sub} onClick={() => pick(undefined)}>All</button>
         {subs.map((id) => (
           <button key={id} type="button" class={id === sub ? 'on' : ''} aria-pressed={id === sub} onClick={() => pick(id)}>{subtopicLabel(id)}</button>
         ))}
         {sub && !subs.includes(sub) && <button type="button" class="on" aria-pressed="true">{subtopicLabel(sub)}</button>}
-      </nav>
+      </ChipRow>
       {!sub && teams.length === 0 && <p class="note"><a href="#/settings">Follow your teams</a> to see their games and stories here.</p>}
       {!sub && <LiveStrip title="My teams" cards={mine} />}
       {!sub && mySchedule.length > 0 && <ScheduleCard items={mySchedule} collapsed={scheduleCollapsed} onToggle={onToggleSchedule} />}
@@ -708,13 +724,13 @@ function FilmsScreen({ feed, loaded, failed, now, sub, shown, onMore, onPick, on
   return (
     <div class="wrap">
       <header class="hdr"><div><div class="e">Movies and celebrities</div><h1>Showbiz</h1></div><div class="hact">{sub && <FollowButton sub={sub} following={following} onFollow={onFollow} />}<SettingsLink /></div></header>
-      <nav class="chips" aria-label="Showbiz">
+      <ChipRow label="Showbiz" selected={sub}>
         <button type="button" class={!sub ? 'on' : ''} aria-pressed={!sub} onClick={() => pick(undefined)}>All</button>
         {subs.map((id) => (
           <button key={id} type="button" class={id === sub ? 'on' : ''} aria-pressed={id === sub} onClick={() => pick(id)}>{subtopicLabel(id)}</button>
         ))}
         {sub && !subs.includes(sub) && <button type="button" class="on" aria-pressed="true">{subtopicLabel(sub)}</button>}
-      </nav>
+      </ChipRow>
       {!feed && !failed && !loaded && <p class="note">Loading…</p>}
       {failed && !feed && (
         <div class="empty"><b>Can't load the news</b><span>Check your connection.</span>
@@ -1774,14 +1790,14 @@ export function App() {
           </div>
           <SettingsLink />
         </header>
-        <nav class="chips" aria-label="Topics">
+        <ChipRow label="Topics" selected={topic}>
           {TOPICS.map((t) => (
             <button key={t.id} type="button" class={t.id === topic ? 'on' : ''} aria-pressed={t.id === topic}
               onClick={() => { setTopic(t.id); setShown(PAGE); }}>
               {t.label}
             </button>
           ))}
-        </nav>
+        </ChipRow>
 
         {load.state === 'loading' && <p class="note">Loading the latest stories…</p>}
         {load.state === 'error' && (

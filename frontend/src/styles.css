@@ -45,7 +45,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .chips::-webkit-scrollbar { display: none; }
 .chips button { flex: none; background: none; border: 1px solid #4a4f56; border-radius: 8px; padding: 6px 12px; font-size: 14px; color: #c4c7cc; }
 .chips button { position: relative; }
-.chips button::after { content: ""; position: absolute; inset: -6px 0; }  /* tap target: 33px -> 45px */
+.chips button::after { content: ""; position: absolute; inset: -7px -4px; }  /* tap target: 33px -> 45px high, and at least 44px wide ("AI" is 39px); inset is from the padding box, and neighbours stay apart in the 8px gap */
 .chips button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 
 .sec { display: flex; justify-content: space-between; align-items: center; padding: 6px 16px; }
@@ -204,14 +204,15 @@ img.pic, img.thumb { filter: brightness(.92); border: 1px solid rgb(255 255 255 
 .set li { border-top: 1px solid var(--line); }
 .set li:first-child { border-top: 0; }
 .set label { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 14px; font-size: 15px; }
+.set label:has(input[type=time]) { padding-block: 8px; }  /* the 44px field keeps the row its old height */
 .set input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
-.set input[type=time] { font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.set input[type=time] { min-height: 44px; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
 
 .fold { margin: 0 16px 10px; padding: 0 14px; background: var(--card-bg); border: 1px solid var(--line); border-radius: 12px; }
 .fold summary { padding: 13px 0; font-size: 15px; cursor: pointer; }
 .fold[open] summary { border-bottom: 1px solid var(--line); margin-bottom: 8px; }
 .fld { display: block; font-size: 13px; color: var(--muted); margin: 8px 0; }
-.fld input, .fld textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 10px; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.fld input, .fld textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; min-height: 44px; padding: 10px; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 .fold .btns { padding: 4px 0 12px; }
 .set li.srow { display: flex; align-items: center; }
 .set li.srow label { flex: 1; }
@@ -276,7 +277,7 @@ img.pic, img.thumb { filter: brightness(.92); border: 1px solid rgb(255 255 255 
 .tchips button, .tsug button { background: var(--chip); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 14px; color: var(--fg); min-height: 36px; position: relative; }
 .tchips button::after, .tsug button::after { content: ""; position: absolute; inset: -5px; }  /* tap target: 36px -> 44px (inset is from the padding box, so it reaches 4px past the border box; relies on border-box sizing and min-height 36px); the gaps are 8px, so neighbours' hit areas just touch */
 .trow { display: flex; gap: 8px; align-items: center; }
-.trow input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+.trow input { flex: 1; min-width: 0; min-height: 44px; font: inherit; font-size: 16px; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
 .tsug { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
 .ghead { padding-top: 0; padding-bottom: 0; align-items: center; }
 .gfold { flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: flex-start; gap: 6px; background: none; border: 0; padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; text-align: left; cursor: pointer; }
@@ -377,8 +378,8 @@ img.pic, img.thumb { filter: brightness(.92); border: 1px solid rgb(255 255 255 
 .health .hn { color: var(--muted); font-size: 13px; text-align: right; flex: none; max-width: 55%; }
 .health .failed .hn { color: var(--bad-text); }
 .health .empty .hn { color: var(--warn-text); }
-.sech a.all, .sech button.all { position: relative; }
-.sech a.all::after, .sech button.all::after { content: ""; position: absolute; inset: -18px -10px -8px; }  /* tap target: 18px -> 44px; the heading has 16px of padding above and 8px below, so it never reaches a card */
+.sech a.all, .sech button.all, .row-between .manage { position: relative; }
+.sech a.all::after, .sech button.all::after, .row-between .manage::after { content: ""; position: absolute; inset: -18px -10px -8px; }  /* tap target: 18px -> 44px; the heading has 16px of padding above and 8px below, so it never reaches a card */
 
 /* A newer version of the app is deployed (update.tsx): a small bar above the tab bar. It never reloads by itself. */
 .update { position: fixed; left: 12px; right: 12px; bottom: calc(58px + env(safe-area-inset-bottom)); z-index: 50; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; background: var(--card-bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, .55); font-size: 14px; }
