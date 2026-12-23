@@ -300,8 +300,13 @@ def test_a_quoted_headline_opening_with_the_clickbait_phrase_is_dropped_too() ->
         ("Save $750 on the Asus V16 at Best Buy", "https://www.tomshardware.com/laptops/x", "promo"),
         ("Score a $300 saving on this gaming PC", "https://www.tomshardware.com/desktops/x", "promo"),
         ("Score 32GB of DDR5 for $294 in this bundle", "https://www.tomshardware.com/pc-components/x", "promo"),
-        ("Amazon is now knocking more than 80 percent off streaming", "https://www.theverge.com/gadgets/x", "promo"),
+        ("Amazon is now knocking 80 percent off select streaming services", "https://www.theverge.com/gadgets/x", "promo"),
         ("Stock market recommendations: Top stock to buy - check list", "https://timesofindia.indiatimes.com/x", "promo"),
+        ("‘This keeps me awake’: Could AI agents empty my bank account?", "https://www.marketwatch.com/story/x", "noise"),
+        ("‘My husband hid $50,000’: Is this fair?", "https://www.marketwatch.com/story/x", "noise"),
+        ("We’re in our 60s with $2 million. Should we sell?", "https://www.marketwatch.com/story/x", "noise"),
+        ("Save $99.99 on these earbuds", "https://www.tomshardware.com/x", "promo"),
+        ("Score a gaming laptop deal for $899.99", "https://www.tomshardware.com/x", "promo"),
     ],
 )
 def test_video_show_podcast_deal_and_advice_pages_are_blocked(title: str, url: str, reason: str) -> None:
@@ -320,6 +325,12 @@ def test_video_show_podcast_deal_and_advice_pages_are_blocked(title: str, url: s
         ("My brother needed a transplant. Would we get a happy ending?", "https://www.theguardian.com/lifeandstyle/x"),
         ("Save $2 billion on drug costs, report urges Medicare", "https://example.com/a"),
         ("Score settled: jury awards $25M to students", "https://example.com/a"),
+        ("Chip rout knocking 8 percent off its market value", "https://example.com/a"),
+        ("Selloff knocking 8 percent off Nvidia", "https://example.com/a"),
+        ("Save $35 on insulin starting January under new rule", "https://example.com/a"),
+        ("Save $500 on your taxes before Dec. 31", "https://example.com/a"),
+        ("Score a $2 million grant, and this town will rebuild", "https://example.com/a"),
+        ("I bonds now pay 4.5%. Are they worth it?", "https://www.marketwatch.com/story/x"),
     ],
 )
 def test_real_stories_near_those_shapes_pass(title: str, url: str) -> None:

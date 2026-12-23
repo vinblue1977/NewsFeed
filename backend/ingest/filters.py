@@ -90,9 +90,13 @@ PROMO_TITLE = re.compile(
     r"|\bBlack Friday price\b|\bstocking stuffers\b|\bgifts under [$£€]\d|\bdiscounts? on Amazon\b"
     r"|\bbest (?!time\b).{0,60}\bto buy\b"  # not "the best time to buy a house"
     r"|^\d+\+ .{0,40}\bgifts\b|^(?:the )?best .{0,60}\bgifts\b|\blast-minute gifts\b"
-    r"|^save [$£€]\d[\d,]* on\b"  # "Save $750 on the Asus V16..." (not "Save $2 billion on...")
-    r"|^score (?:a|an|this|these|\d+[GT]B)\b.{0,60}[$£€]\d"  # "Score a $300 saving on..."
-    r"|\bknocking (?:more than |up to |over )?\d{1,2}(?:%| percent) off\b"
+    # "Save $750 on the Asus V16 at Best Buy": a shop or a product, so "Save $35 on insulin" stays
+    r"|^save [$£€]\d[\d,]*(?:\.\d\d)? on\b(?=.*(?:\bat (?:Amazon|Best Buy|Walmart|Target|Costco|Newegg|Home Depot|B&H)\b"
+    r"|\b(?:laptops?|gaming PCs?|TVs?|monitors?|headphones|earbuds|tablets?|iPads?|MacBooks?|SSDs?)\b))"
+    # "Score a $300 saving on...": deal wording, not just a dollar figure
+    r"|^score (?:a|an|this|these|\d+[GT]B)\b(?=.*[$£€]\d)(?=.*\b(?:saving|discount|deal|cheaper|bundle|off)\b)"
+    # "knocking 80 percent off select..." (not "knocking 8% off its market value")
+    r"|\bknocking (?:more than |up to |over )?\d{1,2}(?:%| percent) off (?:select|these|this|a range of)\b"
     r"|\bstocks? to buy\b.{0,30}\bcheck (?:the )?(?:full )?list\b",  # "Top stock to buy - check list"
     re.IGNORECASE,
 )
@@ -183,7 +187,17 @@ SITE_NOISE_PATHS = (("bbc.co.uk", re.compile(r"^/sounds/")), ("bbc.com", re.comp
 SITE_NOISE_TITLES = (
     ("9to5mac.com", re.compile(r"^[^:]{0,40}\bPodcast:")),
     ("9to5google.com", re.compile(r"^[^:]{0,40}\bPodcast:")),
-    ("marketwatch.com", re.compile(r"^(?:I|My)\b.*\?$|\b(?:Am|Should|Do) I\b[^?]*\?$")),
+    (
+        "marketwatch.com",
+        re.compile(
+            r"^(?:I(?![- ]bonds?\b)|My)\b.*\?$"  # "I retired at 45... Why can I only...?"
+            # a quoted opener is often a market quote ("‘I see no bubble’: ..."), so it needs a family member or an age
+            r"|^[‘“\"'](?:My (?:husband|wife|partner|son|daughter|brother|sister|mother|father|mom|dad|parents|friend|boss)"
+            r"|I(?:’m|'m| am) \d|I feel)\b.*\?$"
+            # the closing question is the reader's own: "Am I selfish to object?", "...empty my bank account?", "Should we?"
+            r"|(?:\b(?:[Aa]m|[Dd]o|[Ss]hould|[Cc]an) I\b|\b[Ss]hould we\b|\bmy\b)[^?.!:]*\?$"
+        ),
+    ),
 )
 
 _PROMO_SITES = frozenset({"cnbc.com", "nbcnews.com", "cnn.com"})
