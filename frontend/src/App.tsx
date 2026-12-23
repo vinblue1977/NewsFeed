@@ -1,9 +1,9 @@
-import { Fragment, toChildArray, type ComponentChildren } from 'preact';
+import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { loadEarnings, loadFeed, loadKernel, loadOnThisDay, loadSchedule, loadScores, loadWatchlist, loadWeather, requestRefresh, watchlistAlerts, watchlistSymbols } from './api';
 import { formatAlerts, parseAlertText, type PriceAlert } from './alerts';
-import { chipScrollLeft } from './chips';
+import { rememberRow, revealSelected } from './chips';
 import { useChrome } from './chrome';
 import { type Kernel, kernelFresh, kernelTitle } from './kernel';
 import { type Fact, factFor, type OnThisDay } from './onthisday';
@@ -296,19 +296,15 @@ function TabBar({ hidden = false, current = 'home' }: { hidden?: boolean; curren
   );
 }
 
-/** A row of filter chips that scrolls sideways. When it opens, or the selection changes, the selected chip is brought into view
- * by scrolling the row only (scrollIntoView could move the page too). */
-function ChipRow({ label, selected, children }: { label: string; selected: string | undefined; children: ComponentChildren }) {
+/** A row of filter chips that scrolls sideways. The selected chip is kept in view by scrolling the row only (scrollIntoView
+ * could move the page too). */
+function ChipRow({ label, children }: { label: string; children: ComponentChildren }) {
   const row = useRef<HTMLElement>(null);
-  const count = toChildArray(children).length;  // the sub-topic chips arrive with the feed
-  useLayoutEffect(() => {
-    const nav = row.current;
-    const chip = nav?.querySelector('button.on');
-    if (!nav || !chip) return;
-    const box = chip.getBoundingClientRect();
-    nav.scrollLeft = chipScrollLeft({ scrollLeft: nav.scrollLeft, width: nav.clientWidth }, { left: box.left - nav.getBoundingClientRect().left, width: box.width });
-  }, [selected, count]);
-  return <nav ref={row} class="chips" aria-label={label}>{children}</nav>;
+  const done = useRef<Parameters<typeof revealSelected>[2]>(null);
+  useLayoutEffect(() => {  // after every render: it acts only when the selected chip is a different one
+    if (row.current) done.current = revealSelected(row.current, label, done.current);
+  });
+  return <nav ref={row} class="chips" aria-label={label} onScroll={(e) => rememberRow(label, e.currentTarget.scrollLeft)}>{children}</nav>;
 }
 
 /** The gear at the top right of each tab's header: Settings is not a tab. */
@@ -672,7 +668,7 @@ function SportsScreen({ feed, scores, schedule, scheduleCollapsed, onToggleSched
   return (
     <div class="wrap">
       <header class="hdr"><div><div class="e">Scores and stories</div><h1>Sports</h1></div><div class="hact">{sub && <FollowButton sub={sub} following={following} onFollow={onFollow} />}<SettingsLink /></div></header>
-      <ChipRow label="Sports" selected={sub}>
+      <ChipRow label="Sports">
         <button type="button" class={!sub ? 'on' : ''} aria-pressed={!sub} onClick={() => pick(undefined)}>All</button>
         {subs.map((id) => (
           <button key={id} type="button" class={id === sub ? 'on' : ''} aria-pressed={id === sub} onClick={() => pick(id)}>{subtopicLabel(id)}</button>
@@ -724,7 +720,7 @@ function FilmsScreen({ feed, loaded, failed, now, sub, shown, onMore, onPick, on
   return (
     <div class="wrap">
       <header class="hdr"><div><div class="e">Movies and celebrities</div><h1>Showbiz</h1></div><div class="hact">{sub && <FollowButton sub={sub} following={following} onFollow={onFollow} />}<SettingsLink /></div></header>
-      <ChipRow label="Showbiz" selected={sub}>
+      <ChipRow label="Showbiz">
         <button type="button" class={!sub ? 'on' : ''} aria-pressed={!sub} onClick={() => pick(undefined)}>All</button>
         {subs.map((id) => (
           <button key={id} type="button" class={id === sub ? 'on' : ''} aria-pressed={id === sub} onClick={() => pick(id)}>{subtopicLabel(id)}</button>
@@ -1790,7 +1786,7 @@ export function App() {
           </div>
           <SettingsLink />
         </header>
-        <ChipRow label="Topics" selected={topic}>
+        <ChipRow label="Topics">
           {TOPICS.map((t) => (
             <button key={t.id} type="button" class={t.id === topic ? 'on' : ''} aria-pressed={t.id === topic}
               onClick={() => { setTopic(t.id); setShown(PAGE); }}>
