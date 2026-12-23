@@ -14,6 +14,10 @@ must share enough of the pair's weight (so "2 dead in a shooting at X" does not 
 words still match when they share enough rare words within W_WINDOW; and an item that is a near-twin of a member of each of
 two clusters fuses them (the greedy pass otherwise leaves a story split by the order its items arrived in).
 
+A big story still splits into clusters worded too differently for headlines alone, so a last pass over a large feed merges
+two clusters whose headline-and-summary text is alike on average across publishers (see MERGE_). Evergreen pages whose
+headlines differ by one name ("... Dean's List", a box-office table per language) never cluster.
+
 A video (a "Watch:" headline or a /video/ page) is matched more loosely: its headline is a caption that shares fewer words
 with the article it goes with, and without the looser match it would show as a story of its own next to that article.
 
@@ -54,6 +58,13 @@ SUPPORT = 2  # members of a cluster that must match an item before a second-chan
 FUSE_TWINS = 2  # members of each cluster the item must be a near-twin of (a cluster of one: that one), so one headline
 # alone cannot join two stories of two or more
 FUSE_SCORE = 0.6  # a headline this close to a member of each of two clusters means they are one story: fuse them
+# The last pass (feeds of MIN_FEED+ items). Items are compared only if from different publishers, within MERGE_WINDOW, and
+# one of the two has a summary: one publisher's look-alikes (two Senate votes, a recap and an inactives list) usually differ.
+MERGE_SIMILARITY = 0.32  # average cosine of headline + summary words (rare words weigh more) needed to merge two clusters;
+MERGE_SHARED = 4  # and one pair of their headlines must share this many words. 0.30 joined two different budget speeches.
+MERGE_WINDOW = timedelta(hours=24)
+MERGE_TITLE_WEIGHT = 2  # a headline word counts this many times a summary-only word
+_STANDALONE = re.compile(r"\bdean(?:'|’)?s(?:'|’)? list\b|\bbox office collections? (?:&|and) verdicts?\b", re.IGNORECASE)
 
 _STOPWORDS = frozenset(
     "a an and are as at be been but by can could did do does for from had has have he her his how i if in into is it its "
@@ -223,6 +234,70 @@ def _score(
     return contained if video and shared >= VIDEO_SHARED and contained >= VIDEO_CONTAINMENT else 0.0
 
 
+def _publisher(item: dict[str, Any]) -> str:
+    """Who published the item: its site, so two feeds of one outlet are one publisher."""
+    return item.get("domain") or item["source"]
+
+
+def _text_vectors(items: list[dict[str, Any]], toks: list[frozenset[str]]) -> list[dict[str, float]]:
+    """A unit vector of each item's headline and summary words, rare words weighing more."""
+    words = [t | tokens(i["summary"]) if t else t for i, t in zip(items, toks, strict=True)]
+    df = Counter(word for w in words for word in w)
+    vectors = []
+    for title, every in zip(toks, words, strict=True):
+        vector = {w: math.log(len(items) / df[w]) * (MERGE_TITLE_WEIGHT if w in title else 1) for w in every}
+        norm = math.hypot(*vector.values()) or 1.0
+        vectors.append({w: x / norm for w, x in vector.items()})
+    return vectors
+
+
+def _merge_alike(
+    items: list[dict[str, Any]], toks: list[frozenset[str]], stamps: list[datetime], members: list[list[int]]
+) -> None:
+    """Merge (in place) clusters that tell one story, most alike first, until no two are alike enough on average."""
+    vectors = _text_vectors(items, toks)
+    publishers = [_publisher(i) for i in items]
+    cluster_of = {n: c for c, idxs in enumerate(members) for n in idxs}
+
+    def comparable(m: int, n: int) -> bool:
+        return (
+            publishers[m] != publishers[n]
+            and abs(stamps[m] - stamps[n]) <= MERGE_WINDOW
+            and bool(items[m]["summary"] or items[n]["summary"])  # headlines alone are what the first pass judged
+        )
+
+    def similarity(a: int, b: int) -> float:
+        """The average cosine between two clusters, or 0 if they are not to be merged."""
+        pairs = [(m, n) for m in members[a] for n in members[b] if comparable(m, n)]
+        if not any(len(toks[m] & toks[n]) >= MERGE_SHARED for m, n in pairs):
+            return 0.0
+        total = sum(x * vectors[n].get(w, 0.0) for m, n in pairs for w, x in vectors[m].items())
+        return total / len(pairs) if total >= MERGE_SIMILARITY * len(pairs) else 0.0
+
+    by_word: dict[str, list[int]] = defaultdict(list)
+    links: dict[tuple[int, int], float] = {}  # (cluster, cluster) -> similarity
+    for n, words in enumerate(toks):
+        for m, shared in Counter(m for word in words for m in by_word[word]).items():
+            a, b = sorted((cluster_of[m], cluster_of[n]))
+            if shared >= MERGE_SHARED and a != b and (a, b) not in links and comparable(m, n):
+                links[a, b] = similarity(a, b)
+        for word in words:
+            by_word[word].append(n)
+
+    while links:
+        keep, gone = max(links, key=lambda k: (links[k], -k[0], -k[1]))
+        if not links[keep, gone]:
+            return
+        members[keep].extend(members[gone])
+        members[gone] = []
+        # Whatever was linked to either half is measured again against the whole.
+        others = {c for pair in links if keep in pair or gone in pair for c in pair} - {keep, gone}
+        links = {pair: score for pair, score in links.items() if keep not in pair and gone not in pair}
+        for other in others:
+            a, b = sorted((keep, other))
+            links[a, b] = similarity(a, b)
+
+
 def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """Set `cluster` on every item and return the clusters, newest activity first.
 
@@ -238,6 +313,7 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
     weight = (
         {word: math.log(len(items) / count) / scale + 0.02 for word, count in docs.items()} if len(items) >= MIN_FEED else None
     )
+    toks = [frozenset() if _STANDALONE.search(i["title"]) else t for i, t in zip(items, toks, strict=True)]
     members: list[list[int]] = []  # cluster -> item indexes
     anchors: list[list[int]] = []  # cluster -> its first item (and that of each cluster fused into it)
     index: dict[str, set[int]] = defaultdict(set)  # word -> clusters whose members use it
@@ -291,6 +367,9 @@ def cluster_items(items: list[dict[str, Any]], previous: dict[str, str] | None =
         members[best].append(n)
         for word in toks[n]:
             index[word].add(best)
+
+    if weight is not None:
+        _merge_alike(items, toks, stamps, members)
 
     previous = previous or {}
     groups = [[items[m] for m in sorted(idxs)] for idxs in sorted((m for m in members if m), key=len, reverse=True)]

@@ -529,3 +529,56 @@ def test_a_burglary_told_as_burglary_and_as_burglars_is_one_story() -> None:
         "Burglars hit Killers guitarist's home with wife inside",
         "Masked thieves burglarize LA mansions",
     ) == [["t0", "t1"], ["t2"]]
+
+
+SALE = "Red Cross headquarters building sale to the library foundation draws scrutiny from lawmakers and watchdog groups"
+FIRST = "Red Cross headquarters building heading toward private buyer after quiet weekend negotiations between officials"
+SECOND = "Lawmakers vow hearings over Red Cross headquarters building transfer, calling arrangement brazen self-dealing"
+
+
+def merged(first: dict[str, Any], second: dict[str, Any], *, feed: int = MIN_FEED) -> bool:
+    noise = [mk(f"f{i}", f"zq{i}a zq{i}b zq{i}c zq{i}d zq{i}e", f"S{i}", T.format("08")) for i in range(feed)]
+    cluster_items([first, second, *noise])
+    return first["cluster"] == second["cluster"]
+
+
+def test_differently_worded_headlines_merge_when_two_publishers_summaries_are_alike() -> None:
+    assert merged(mk("a", FIRST, "CBS", T.format("12"), SALE), mk("b", SECOND, "PBS", T.format("11"), SALE))
+
+
+@pytest.mark.parametrize(
+    ("source", "published", "summary", "feed"),
+    [
+        ("CBS", T.format("11"), SALE, MIN_FEED),  # one publisher's look-alike pieces stay apart
+        ("PBS", "2026-11-12T09:00:00+00:00", SALE, MIN_FEED),  # more than a day apart
+        ("PBS", T.format("11"), "An unrelated account about weekend volunteers, donated blankets and shelter cots", MIN_FEED),
+        ("PBS", T.format("11"), SALE, 10),  # a small feed says nothing about which words are rare
+    ],
+)
+def test_the_text_merge_has_limits(source: str, published: str, summary: str, feed: int) -> None:
+    assert not merged(mk("a", FIRST, "CBS", T.format("12"), SALE), mk("b", SECOND, source, published, summary), feed=feed)
+
+
+def test_two_feeds_of_one_site_are_one_publisher_for_the_text_merge() -> None:
+    first = mk("a", FIRST, "CBS News", T.format("12"), SALE) | {"domain": "cbsnews.com"}
+    second = mk("b", SECOND, "CBS Chicago", T.format("11"), SALE) | {"domain": "cbsnews.com"}
+    assert not merged(first, second)
+
+
+def test_the_text_merge_gathers_a_story_split_three_ways() -> None:
+    third = "Watchdog groups question Red Cross headquarters building price and the timing of any eventual handover"
+    items = [mk(f"s{n}", title, f"P{n}", T.format("12"), SALE) for n, title in enumerate((FIRST, SECOND, third))]
+    noise = [mk(f"f{i}", f"zq{i}a zq{i}b zq{i}c zq{i}d zq{i}e", f"S{i}", T.format("08")) for i in range(MIN_FEED)]
+    clusters = cluster_items([*items, *noise])
+    assert sorted(len(c["items"]) for c in clusters)[-1] == 3
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Deerfield Student Named To Belmont University Dean's List", "Deerfield Student Named To Olivet Nazarene Dean’s List"),
+        ("Bollywood Box Office Collection & Verdicts 2026", "Mollywood (Malayalam) Box Office Collection & Verdicts 2026"),
+    ],
+)
+def test_evergreen_look_alikes_never_cluster(first: str, second: str) -> None:
+    assert len(cluster_items([mk("a", first, "Patch", T.format("12")), mk("b", second, "Other", T.format("11"))])) == 2
