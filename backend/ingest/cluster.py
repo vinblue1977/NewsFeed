@@ -58,13 +58,19 @@ SUPPORT = 2  # members of a cluster that must match an item before a second-chan
 FUSE_TWINS = 2  # members of each cluster the item must be a near-twin of (a cluster of one: that one), so one headline
 # alone cannot join two stories of two or more
 FUSE_SCORE = 0.6  # a headline this close to a member of each of two clusters means they are one story: fuse them
-# The last pass (feeds of MIN_FEED+ items). Items are compared only if from different publishers, within MERGE_WINDOW, and
-# one of the two has a summary: one publisher's look-alikes (two Senate votes, a recap and an inactives list) usually differ.
+# The last pass (feeds of MIN_FEED+ items). Its evidence is the straight-news items only (no live blog, opinion, video or
+# archive clip: see soft_lead), compared within MERGE_WINDOW. One pair of different publishers must share a headline (one
+# publisher's look-alikes, two Senate votes or a recap and an inactives list, usually differ) and most pairs must be alike.
 MERGE_SIMILARITY = 0.32  # average cosine of headline + summary words (rare words weigh more) needed to merge two clusters;
+MERGE_PAIR = 0.2  # and more than half of the cross pairs must reach this on their own
 MERGE_SHARED = 4  # and one pair of their headlines must share this many words. 0.30 joined two different budget speeches.
 MERGE_WINDOW = timedelta(hours=24)
 MERGE_TITLE_WEIGHT = 2  # a headline word counts this many times a summary-only word
-_STANDALONE = re.compile(r"\bdean(?:'|’)?s(?:'|’)? list\b|\bbox office collections? (?:&|and) verdicts?\b", re.IGNORECASE)
+# Announcing a run for a seat is a new event, not more coverage of how the seat came free.
+_CANDIDACY = re.compile(r"\b(?:plans? to run|to run for|announces? (?:a )?(?:run|bid|campaign|candidacy))\b", re.IGNORECASE)
+_STANDALONE = re.compile(
+    r"\bnamed to\b.*\bdean(?:'|’)?s(?:'|’)? list\b|\bbox office collections? (?:&|and) verdicts?\b", re.IGNORECASE
+)
 
 _STOPWORDS = frozenset(
     "a an and are as at be been but by can could did do does for from had has have he her his how i if in into is it its "
@@ -254,32 +260,53 @@ def _text_vectors(items: list[dict[str, Any]], toks: list[frozenset[str]]) -> li
 def _merge_alike(
     items: list[dict[str, Any]], toks: list[frozenset[str]], stamps: list[datetime], members: list[list[int]]
 ) -> None:
-    """Merge (in place) clusters that tell one story, most alike first, until no two are alike enough on average."""
+    """Merge (in place) clusters that tell one story, most alike first, until no two are alike enough."""
     vectors = _text_vectors(items, toks)
     publishers = [_publisher(i) for i in items]
+    soft = [soft_lead(i) for i in items]
+    candidacy = [bool(_CANDIDACY.search(i["title"])) for i in items]
     cluster_of = {n: c for c, idxs in enumerate(members) for n in idxs}
 
-    def comparable(m: int, n: int) -> bool:
-        return (
-            publishers[m] != publishers[n]
-            and abs(stamps[m] - stamps[n]) <= MERGE_WINDOW
-            and bool(items[m]["summary"] or items[n]["summary"])  # headlines alone are what the first pass judged
-        )
+    def tab(c: int) -> str:
+        """The tab-only topic the cluster shows under, or "" for a news story."""
+        group = [items[n] for n in members[c]]
+        topic = _majority_topic(group, pick_lead(group))
+        return topic if topic in TAB_ONLY else ""
+
+    def near(m: int, n: int) -> bool:
+        return abs(stamps[m] - stamps[n]) <= MERGE_WINDOW
+
+    def cosine(m: int, n: int) -> float:
+        return sum(x * vectors[n].get(w, 0.0) for w, x in vectors[m].items())
 
     def similarity(a: int, b: int) -> float:
         """The average cosine between two clusters, or 0 if they are not to be merged."""
-        pairs = [(m, n) for m in members[a] for n in members[b] if comparable(m, n)]
-        if not any(len(toks[m] & toks[n]) >= MERGE_SHARED for m, n in pairs):
+        # A merge across tabs could take a story out of For you, so only clusters of one kind merge.
+        if tab(a) != tab(b) or any(candidacy[m] for m in members[a]) != any(candidacy[n] for n in members[b]):
             return 0.0
-        total = sum(x * vectors[n].get(w, 0.0) for m, n in pairs for w, x in vectors[m].items())
-        return total / len(pairs) if total >= MERGE_SIMILARITY * len(pairs) else 0.0
+        pairs = [(m, n) for m in members[a] for n in members[b] if not (soft[m] or soft[n])]
+        if not any(
+            publishers[m] != publishers[n]
+            and near(m, n)
+            and len(toks[m] & toks[n]) >= MERGE_SHARED
+            and (items[m]["summary"] or items[n]["summary"])  # headlines alone are what the first pass judged
+            for m, n in pairs
+        ):
+            return 0.0
+        # Most of all the cross pairs, not one bridging pair: two events each told by two outlets share few look-alikes.
+        scores = {(m, n): cosine(m, n) for m, n in pairs if near(m, n)}
+        if 2 * sum(x >= MERGE_PAIR for x in scores.values()) <= len(pairs):
+            return 0.0
+        across = [x for (m, n), x in scores.items() if publishers[m] != publishers[n]]
+        average = sum(across) / len(across)
+        return average if average >= MERGE_SIMILARITY else 0.0
 
     by_word: dict[str, list[int]] = defaultdict(list)
     links: dict[tuple[int, int], float] = {}  # (cluster, cluster) -> similarity
     for n, words in enumerate(toks):
         for m, shared in Counter(m for word in words for m in by_word[word]).items():
             a, b = sorted((cluster_of[m], cluster_of[n]))
-            if shared >= MERGE_SHARED and a != b and (a, b) not in links and comparable(m, n):
+            if shared >= MERGE_SHARED and a != b and (a, b) not in links:
                 links[a, b] = similarity(a, b)
         for word in words:
             by_word[word].append(n)
