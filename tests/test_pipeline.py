@@ -154,7 +154,7 @@ def test_only_an_official_google_news_search_keeps_just_headline_like_titles() -
         ("Board votes 5-2 on new calendar | Meadow-Brook School District 999", True),  # "Headline | Publisher"
         ("Events | Meadow Junior High School", False),
         (
-            "meadow-brook school district 102 - Meadow-Brook School District 999",
+            "meadow-brook school district 999 - Meadow-Brook School District 999",
             False,
         ),  # the name in another case, then nothing
         ("Snow day declared", True),  # a short headline is still a headline
