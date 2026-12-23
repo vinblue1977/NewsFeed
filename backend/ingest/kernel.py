@@ -36,15 +36,15 @@ def parse_kernel(raw: bytes) -> list[dict[str, str]]:
     except (ValueError, KeyError, TypeError) as exc:
         raise KernelError("not a kernel.org release list") from exc
 
-    def first(moniker: str, version: str | None = None) -> dict[str, Any]:
+    def first(moniker: str, *also: str, version: str | None = None) -> dict[str, Any]:
         for r in releases:
-            if r.get("moniker") == moniker and (version is None or r.get("version") == version):
+            if r.get("moniker") in (moniker, *also) and (version is None or r.get("version") == version):
                 return r
         raise KernelError(f"no {moniker} release in the list")
 
     return [
         _row("Mainline", first("mainline")),
-        _row("Stable", first("stable", stable_version)),
+        _row("Stable", first("stable", "mainline", version=stable_version)),  # a new X.Y is listed only as mainline until X.Y.1
         _row("Longterm", first("longterm")),
     ]
 

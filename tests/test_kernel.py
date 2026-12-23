@@ -38,6 +38,13 @@ def test_parse_kernel_picks_mainline_stable_and_the_newest_longterm() -> None:
     ]
 
 
+def test_parse_kernel_reads_a_new_release_listed_only_as_mainline() -> None:
+    raw = json.dumps(
+        {"latest_stable": {"version": "7.4"}, "releases": [release("mainline", "7.4"), release("stable", "7.3.5"), release("longterm", "6.1")]}
+    ).encode()
+    assert [(r["branch"], r["version"]) for r in parse_kernel(raw)] == [("Mainline", "7.4"), ("Stable", "7.4"), ("Longterm", "6.1")]
+
+
 def listing(mainline: dict[str, object], stable: str = "7.3.5") -> bytes:
     """A release list with the given mainline entry, a stable 7.3.5 and a longterm 6.1."""
     return json.dumps(
