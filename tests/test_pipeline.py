@@ -2181,6 +2181,9 @@ def test_tom_s_guide_shopping_posts_are_dropped_and_its_news_stays() -> None:
         ("Office Hours", True, False),
         ("Fire Closes Oakwood Elementary School", True, True),
         ("Students Return to Oakwood Elementary School", True, True),
+        ("Police Investigate Oakwood High School", True, True),
+        ("Lockdown Lifted Oakwood High School", True, True),
+        ("Calendar | Village Announces Closure", False, True),
         ("Shooting Near Oakwood High School", True, True),
         ("Oakwood Elementary School", False, True),  # only a site search returns page titles
         ("Village Sets Holiday Hours For Offices", False, True),
@@ -2192,3 +2195,17 @@ def test_bare_page_titles_from_local_sources_are_dropped(title: str, news_only: 
     item = {"title": title, "url": "https://school.example/a", "summary": "", "source": "Example District", "topic": "local"}
 
     assert (screen(item, source, _rules())[0] is None) is kept
+
+
+def test_an_alert_notice_with_a_summary_keeps_its_bare_title() -> None:
+    source = Source("alert", "alert", "https://village.example/f", "local", trusted=True, alert=True)
+    item = {
+        "title": "Holiday Hours",
+        "url": "https://village.example/a",
+        "summary": "Closed December 24 and 25.",
+        "source": "Village",
+        "topic": "local",
+    }
+
+    assert screen(item, source, _rules())[0] is None
+    assert screen({**item, "summary": ""}, source, _rules())[0] is not None

@@ -223,13 +223,15 @@ NEWSLETTER_TITLE = re.compile(r"\bnewsletter\b(?:\s*[-–—|:(].*)?$", re.IGNOR
 
 # A local page's generic label, as the whole title ("Holiday Hours"): a notice or menu page that says nothing as a card.
 PAGE_LABEL_TITLE = re.compile(
-    r"^(?:home(?: ?page)?|(?:holiday |office )?hours|contact us|about us|staff directory|calendar)(?:\s*\|.*)?$", re.IGNORECASE
+    r"^(?:home(?: ?page)?|(?:holiday |office )?hours|contact us|about us|staff directory|calendar)$", re.IGNORECASE
 )
 # A school's own page, titled with just its name ("Oakwood Elementary School"). For news_only sources alone, and case-sensitive:
-# up to three capitalised name words before the school type, none of them a word that starts a short headline.
+# up to three capitalised name words before the school type, none of them a word that starts a short headline or a news word
+# anywhere in the name ("Police Investigate Oakwood High School", "Lockdown Lifted Oakwood High School").
 _HEADLINE_STARTS = r"At|Near|Outside|Inside|To|For|From|In|On|New|Fire|Visits?|Opens?|Closes?|Honors?|Welcomes?"
+_NEWS_WORDS = r"Police|Lockdown|Lifted|Threat|Investigat\w*|Evacuat\w*|Shooting|Fire|Board|Closed|Closing|Reopen\w*|Students?"
 SCHOOL_PAGE_TITLE = re.compile(
-    rf"^(?:(?!(?:{_HEADLINE_STARTS}) )[A-Z][\w.'’-]* ){{1,3}}"
+    rf"^(?!.*\b(?:{_NEWS_WORDS})\b)(?:(?!(?:{_HEADLINE_STARTS}) )[A-Z][\w.'’-]* ){{1,3}}"
     r"(?:(?:Elementary|Primary|Intermediate|Middle|Junior High|High) School|Early (?:Learning|Childhood) Center)(?:\s*\|.*)?$"
 )
 
@@ -379,7 +381,8 @@ def screen(
         return FILTERED, False  # the search matches places anywhere in an article: an outside paper's story must name one
     if source.topic == "local" and NEWSLETTER_TITLE.search(item["title"]):
         return FILTERED, False
-    if source.topic == "local" and PAGE_LABEL_TITLE.search(item["title"]):
+    # an alert feed's notice with a summary keeps its bare title: "Holiday Hours" with the closure dates is worth a push
+    if source.topic == "local" and PAGE_LABEL_TITLE.search(item["title"]) and not (source.alert and item["summary"]):
         return FILTERED, False
     if source.news_only and (not headline_like(item) or SCHOOL_PAGE_TITLE.search(item["title"])):
         return FILTERED, False
