@@ -40,7 +40,24 @@ export function sinceWhen(previous: number | undefined, now: number): number | u
   return gap >= MIN_GAP_MS && gap <= MAX_GAP_MS ? previous : undefined;
 }
 
-const isNew = (s: Story, since: number) => new Date(s.item.published).getTime() > since;
+/** "Catch me up" needs a longer absence than the divider: soon after a visit there is little to catch up on. There is no upper limit,
+ *  because the longer the gap, the more a short list helps. */
+export const CATCH_UP_GAP_MS = 2 * 3_600_000;
+
+export function catchUpSince(previous: number | undefined, now: number): number | undefined {
+  return previous !== undefined && now - previous >= CATCH_UP_GAP_MS ? previous : undefined;
+}
+
+/** "since 6:12 PM", with the date when that was not today. */
+export function sinceLabel(since: number, now: Date, locale?: string): string {
+  const then = new Date(since);
+  const time: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
+  return `since ${then.toDateString() === now.toDateString()
+    ? then.toLocaleTimeString(locale, time)
+    : then.toLocaleString(locale, { month: 'short', day: 'numeric', ...time })}`;
+}
+
+export const isNew = (s: Story, since: number) => new Date(s.item.published).getTime() > since;
 
 /** How many of `list` are new, and how many are not. A story with an unparseable date counts as not new. */
 export function countNew(list: Story[], since: number): { fresh: number; seen: number } {

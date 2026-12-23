@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { KeyValue } from './briefing';
 import type { Story } from './feed';
 import type { Item } from './types';
-import { countNew, dividerAt, dividerLabel, loadLastVisit, MAX_GAP_MS, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
+import { CATCH_UP_GAP_MS, catchUpSince, countNew, dividerAt, dividerLabel, loadLastVisit, sinceLabel, MAX_GAP_MS, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
 
 const story = (id: string, published: string): Story => ({
   item: { id, title: id, url: `https://x/${id}`, summary: '', published, source: 's', topic: 'us' } as Item,
@@ -42,6 +42,20 @@ describe('sinceWhen', () => {
     expect(sinceWhen(SINCE, SINCE + MIN_GAP_MS)).toBe(SINCE);
     expect(sinceWhen(SINCE, SINCE + MAX_GAP_MS)).toBe(SINCE);
     expect(sinceWhen(SINCE, SINCE + MAX_GAP_MS + 1)).toBeUndefined();
+  });
+});
+
+describe('catch up', () => {
+  it('needs a gap of at least two hours, with no upper limit', () => {
+    expect(catchUpSince(undefined, SINCE)).toBeUndefined();
+    expect(catchUpSince(SINCE, SINCE + CATCH_UP_GAP_MS - 1)).toBeUndefined();
+    expect(catchUpSince(SINCE, SINCE + CATCH_UP_GAP_MS)).toBe(SINCE);
+    expect(catchUpSince(SINCE, SINCE + 5 * MAX_GAP_MS)).toBe(SINCE);
+  });
+  it('words the time, with the date on another day', () => {
+    const since = new Date(2026, 10, 17, 8, 5).getTime();
+    expect(sinceLabel(since, new Date(2026, 10, 17, 18, 0), 'en-US')).toMatch(/^since 8:05\s?AM$/);
+    expect(sinceLabel(since, new Date(2026, 10, 18, 9, 0), 'en-US')).toMatch(/^since Nov 17\D+8:05\s?AM$/);
   });
 });
 

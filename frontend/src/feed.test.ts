@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { isAi, CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, coverageHeading, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, leadOf, leadPicture, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat, outletsLine } from './feed';
+import { isAi, CORNER_ROUTES, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, coverageHeading, isStale, shouldRetryStale, safeUrl, splitRecent, discovery, sportSections, teamStories, byBreaking, mixSources, leadOf, leadPicture, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat, outletsLine, catchUp, forYou, CATCH_UP_SIZE } from './feed';
+import { withoutMuted } from './mute';
+import { withoutSources } from './settings';
 import type { Feed, Item } from './types';
 import type { Story } from './feed';
 
@@ -927,5 +929,60 @@ describe('AI view', () => {
     const feed: Feed = { generated: '2026-11-16T11:00:00Z', items: [lead, member], clusters: [{ id: 'c1', title: lead.title, topic: 'tech', lead: 'l', published: lead.published, sources: 2, items: ['l', 'm'] }] };
     expect(stories(feed, 'ai').map((s) => s.item.id)).toEqual(['l']);
     expect(stories(feed, 'tech')).toEqual([]);  // so the same story is not in Technology as well
+  });
+});
+
+describe('catch me up', () => {
+  const NOW = new Date('2026-11-17T18:00:00Z');
+  const SINCE = Date.parse('2026-11-17T12:00:00Z');
+  const TITLES = ['Volcano erupts near Naples harbor', 'Senate passes farm subsidy bill', 'Rail strike halts German freight', 'Chipmaker unveils quantum processor',
+    'Wildfire forces Oregon evacuations', 'Central bank trims lending rate', 'Museum recovers stolen Vermeer painting'];
+  const made = (n: number, sources: number, at = '2026-11-17T15:00:00Z'): Story => ({
+    item: { id: `s${n}`, title: TITLES[n] ?? `t${n}`, url: `https://x/${n}`, summary: '', published: at, source: 'a', topic: 'us' }, cluster: undefined, sources,
+  });
+  const ids = (list: Story[]) => list.map((s) => s.item.id);
+
+  it('lists the newest-since-the-visit stories with the most outlets, five at most', () => {
+    const list = [made(0, 2), made(1, 7), made(2, 3), made(3, 9, '2026-11-17T11:00:00Z'), made(4, 1), made(5, 4), made(6, 5), made(3, 6)];
+    expect(ids(catchUp(list, SINCE))).toEqual(['s1', 's3', 's6', 's5', 's2']);
+    expect(catchUp(list, SINCE)).toHaveLength(CATCH_UP_SIZE);
+  });
+  it('breaks a tie by the newer story', () => {
+    expect(ids(catchUp([made(0, 2, '2026-11-17T13:00:00Z'), made(1, 2, '2026-11-17T16:00:00Z'), made(2, 2)], SINCE))).toEqual(['s1', 's2', 's0']);
+  });
+  it('is empty when fewer than three qualify, and passes over what is already seen', () => {
+    const list = [made(0, 2), made(1, 2), made(2, 2)];
+    expect(catchUp(list.slice(0, 2), SINCE)).toEqual([]);
+    const seen = seenStories();
+    seen.add(made(0, 2));
+    expect(catchUp(list, SINCE, seen)).toEqual([]);
+  });
+
+  const feed: Feed = {
+    generated: NOW.toISOString(),
+    items: TITLES.flatMap((title, n) => ['AP', 'BBC'].map((source): Item => ({
+      id: `${n}-${source}`, title, url: `https://x/${n}/${source}`, summary: '', published: '2026-11-17T15:00:00Z', source, topic: 'us', cluster: `c${n}`,
+    }))),
+    clusters: TITLES.map((title, n) => ({ id: `c${n}`, title, topic: 'us', lead: `${n}-AP`, published: '2026-11-17T15:00:00Z', sources: 2, items: [`${n}-AP`, `${n}-BBC`] })),
+  };
+  const page = (f: Feed, since?: number) => forYou(f, stories(f, 'all'), NOW, [], [], since);
+
+  it('shows no story twice on For you', () => {
+    const { lead, caughtUp, brief, grouped } = page(feed, SINCE);
+    expect(caughtUp).toHaveLength(5);
+    const shown = [lead, ...caughtUp, ...brief, ...grouped.flatMap((g) => [g.lead, ...g.more])].flatMap((s) => (s ? [s.item.id] : []));
+    expect(new Set(shown).size).toBe(shown.length);
+  });
+  it('leaves For you as it was without a last visit, or with too few to list', () => {
+    const plain = page(feed);
+    expect(plain.caughtUp).toEqual([]);
+    const few = page(feed, Date.parse('2026-11-17T17:00:00Z'));  // nothing is newer
+    expect(few.caughtUp).toEqual([]);
+    expect(ids(few.brief)).toEqual(ids(plain.brief));
+  });
+  it('respects hidden sources and muted words', () => {
+    expect(page(withoutSources(feed, ['BBC']), SINCE).caughtUp).toEqual([]);  // one outlet left per story
+    const muted = page(withoutMuted(feed, ['volcano', 'senate']), SINCE);
+    expect(muted.caughtUp.map((s) => s.item.title).filter((t) => /Volcano|Senate/.test(t))).toEqual([]);
   });
 });

@@ -1,4 +1,5 @@
 import type { Cluster, Feed, Item, SourceStatus, Topic } from './types';
+import { isNew } from './visit';
 
 /** What the home chips filter by: a topic, everything (`all`), the AI view (the Technology stories about AI), or Politics (the US stories tagged politics; the US view is the rest of the US topic). */
 export type HomeView = Topic | 'all' | 'ai' | 'politics';
@@ -387,6 +388,25 @@ export function briefing(list: Story[], now: Date, size = 5, seen: Seen = seenSt
   return picked.sort(best);
 }
 
+export const CATCH_UP_SIZE = 5;
+export const CATCH_UP_MIN = 3;  // fewer than this is not worth a card
+
+/** "Catch me up": up to CATCH_UP_SIZE stories newer than `since` that two or more outlets cover, most outlets first (ties: newest),
+ *  passing over any like one in `seen`. Fewer than CATCH_UP_MIN is an empty list. `seen` is added to even then, so pass a throwaway one. */
+export function catchUp(list: Story[], since: number, seen: Seen = seenStories()): Story[] {
+  const ranked = list
+    .filter((s) => s.sources > 1 && isNew(s, since))
+    .sort((a, b) => b.sources - a.sources || b.item.published.localeCompare(a.item.published));
+  const picked: Story[] = [];
+  for (const s of ranked) {
+    if (picked.length >= CATCH_UP_SIZE) break;
+    if (seen.has(s)) continue;
+    picked.push(s);
+    seen.add(s);
+  }
+  return picked.length >= CATCH_UP_MIN ? picked : [];
+}
+
 /** The other articles in the lead story's cluster ("Full coverage"), best three, one per source. */
 export function coverage(feed: Feed, story: Story, limit = 3): Item[] {
   if (!story.cluster) return [];
@@ -499,14 +519,21 @@ export function sections(list: Story[], top: Story | undefined, hidden: string[]
   });
 }
 
-/** Everything For You shows above Following: the top story, the briefing and the sections, chosen together so a story shows
- * once. `seen` holds all of them, so Browse can leave them out too. */
-export function forYou(feed: Feed, list: Story[], now: Date, hidden: string[] = [], order: string[] = []): { lead: Story | undefined; brief: Story[]; grouped: Section[]; seen: Seen } {
+/** Everything For You shows apart from Following: the top story, "catch me up" (when `since` is set), the briefing and the sections,
+ * chosen together so a story shows once. `seen` holds all of them, so Browse can leave them out too. */
+export function forYou(feed: Feed, list: Story[], now: Date, hidden: string[] = [], order: string[] = [], since?: number): { lead: Story | undefined; caughtUp: Story[]; brief: Story[]; grouped: Section[]; seen: Seen } {
   const seen = seenStories(feed);
   const lead = topStory(list, now);
   if (lead) seen.add(lead);
+  let caughtUp: Story[] = [];
+  if (since !== undefined) {
+    const own = seenStories(feed);  // apart from `seen`: a list too short to show must not take stories away from the rest of the page
+    if (lead) own.add(lead);
+    caughtUp = catchUp(list, since, own);
+    for (const s of caughtUp) seen.add(s);
+  }
   const brief = briefing(list, now, 5, seen);
-  return { lead, brief, grouped: sections(list, lead, hidden, order, seen), seen };
+  return { lead, caughtUp, brief, grouped: sections(list, lead, hidden, order, seen), seen };
 }
 
 export type Route = { kind: 'home' } | { kind: 'local' } | { kind: 'discovery'; sub?: string } | { kind: 'sports'; sub?: string } | { kind: 'films'; sub?: string } | { kind: 'markets' } | { kind: 'settings' } | { kind: 'quote'; id: string } | { kind: 'story'; id: string } | { kind: 'read'; id: string };
