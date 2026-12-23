@@ -848,7 +848,7 @@ def test_full_run_writes_the_quotes_to_the_private_file_only(monkeypatch: pytest
     s3 = WatchS3(["AAA"])
     asked = _watch_setup(monkeypatch, s3, CLOSED)  # closed, but there is no quotes file yet: it is written
     monkeypatch.setattr(handler_module, "build_weather", lambda lat, lon: {"generated": "w"})
-    monkeypatch.setattr(handler_module, "build_scores", lambda: {"generated": "s"})
+    monkeypatch.setattr(handler_module, "build_scores", lambda **_: {"generated": "s"})
     result = handler_module.handler({}, object())
     assert (result["weather"], result["markets"], result["scores"]) == ("ok", "ok", "ok")
     assert asked == [["AAA"]]
@@ -870,6 +870,16 @@ def test_full_run_writes_the_quotes_to_the_private_file_only(monkeypatch: pytest
     }
     assert result["earnings"] == "ok"
     assert written[f"data/{earnings_name(KEY)}.json"] == {"generated": "e", "symbols": ["AAA"], "items": []}
+
+
+def test_the_last_scores_file_is_optional(monkeypatch: pytest.MonkeyPatch) -> None:
+    def denied(s3: Any, name: str) -> Any:
+        raise ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
+
+    monkeypatch.setattr(handler_module, "read_doc", lambda s3, name: {"cricketOver": ["1"], "name": name})
+    assert handler_module.saved_scores(None) == {"cricketOver": ["1"], "name": "scores"}
+    monkeypatch.setattr(handler_module, "read_doc", denied)
+    assert handler_module.saved_scores(None) is None
 
 
 @pytest.mark.parametrize("key", [None, KEY])
@@ -964,7 +974,7 @@ def test_one_failing_side_document_does_not_affect_the_others(monkeypatch: pytes
     s3 = FakeS3()
     _weather_handler_setup(monkeypatch, s3)
     monkeypatch.setattr(handler_module, "build_weather", lambda lat, lon: {"generated": "w"})
-    monkeypatch.setattr(handler_module, "build_scores", lambda: {"generated": "s"})  # markets stays down
+    monkeypatch.setattr(handler_module, "build_scores", lambda **_: {"generated": "s"})  # markets stays down
     result = handler_module.handler({}, object())
     assert (result["weather"], result["markets"], result["scores"]) == ("ok", "skipped", "ok")
     assert sorted(p["Key"] for p in s3.puts) == ["data/articles.json", "data/feed.json", "data/scores.json", "data/weather.json"]
@@ -974,7 +984,7 @@ def test_scores_and_the_watchlist_are_written_even_when_the_feed_run_is_rejected
     s3 = WatchS3(["AAA"])
     _watch_setup(monkeypatch, s3, OPEN)
     monkeypatch.setattr(handler_module, "SOURCES", (src("bad", "missing"),))
-    monkeypatch.setattr(handler_module, "build_scores", lambda: {"generated": "s"})
+    monkeypatch.setattr(handler_module, "build_scores", lambda **_: {"generated": "s"})
     with pytest.raises(RuntimeError, match="keeping the previous feed"):
         handler_module.handler({}, object())
     assert sorted(p["Key"] for p in s3.puts) == sorted(

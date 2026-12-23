@@ -92,6 +92,31 @@ describe('scoresFor', () => {
   });
 });
 
+describe('NFL rows', () => {
+  const now = new Date('2026-12-23T04:20:00Z');
+  const games = (state: string, n: number) => Array.from({ length: n }, (_, i) => ({ id: `${state}${i}`, state, start: '2026-12-22T01:00Z', home: { name: 'h' }, away: { name: 'a' } }));
+  const view = (sub: string | undefined, ...entries: object[]) => scoresFor(parseScores({ generated: now.toISOString(), nfl: { ok: true, entries } }), sub, now);
+  const count = (v: ReturnType<typeof view>, state: string) => v?.nfl.filter((g) => g.state === state).length;
+  it('keeps some results under All next to a week of games to come, and everything under the NFL chip', () => {
+    const all = view(undefined, ...games('final', 16), ...games('pre', 16));
+    expect([count(all, 'pre'), count(all, 'final')]).toEqual([4, 2]);
+    expect(view('nfl', ...games('final', 16), ...games('pre', 16))?.nfl.length).toBe(32);
+  });
+  it('never drops a live game for a result, and fills spare rows with results', () => {
+    const busy = view(undefined, ...games('live', 9), ...games('final', 3));
+    expect([count(busy, 'live'), count(busy, 'final')]).toEqual([6, 0]);
+    const quiet = view(undefined, ...games('pre', 1), ...games('final', 9));
+    expect([count(quiet, 'pre'), count(quiet, 'final')]).toEqual([1, 5]);
+  });
+});
+
+describe('a finished cricket match', () => {
+  it('with no score is not called upcoming', () => {
+    const s = parseScores({ generated: 'g', cricket: { ok: true, entries: [{ id: '1', line: 'A v B', over: true }, { id: '2', line: 'C v D' }] } });
+    expect(s?.cricket.map(cricketUpcoming)).toEqual([false, true]);
+  });
+});
+
 describe('long ids and lines', () => {
   it('keeps a long cricket id and line whole, so two matches never share a key or lose the score', () => {
     const base = `http://www.cricinfo.com/ci/engine/series/${'x'.repeat(90)}/match/`;

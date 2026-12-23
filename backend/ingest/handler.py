@@ -102,6 +102,15 @@ def soft(name: str, build: Callable[[], dict[str, Any]]) -> dict[str, Any] | Non
         return None
 
 
+def saved_scores(s3: Any) -> Any:
+    """The last scores.json, or None: without it, only the matches ESPN still lists are known to be over."""
+    try:
+        return read_doc(s3, "scores")
+    except Exception:  # noqa: BLE001
+        logger.warning("could not read the last scores file", exc_info=True)
+        return None
+
+
 def saved_symbols(s3: Any, key: str | None) -> list[str] | None:
     """The saved watchlist, [] without a key, None if it could not be read (logged; the old quotes file then stays)."""
     if not key:
@@ -352,7 +361,7 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
     watch_key = location.get("watch_key")
     symbols = saved_symbols(s3, watch_key) or []
     pool = ThreadPoolExecutor(max_workers=7)
-    side = {"scores": pool.submit(soft, "scores", build_scores)}
+    side = {"scores": pool.submit(soft, "scores", lambda: build_scores(previous=saved_scores(s3)))}
     weather_due, weather_kept = previous_weather(s3)
     if weather_due:  # every 30 minutes
         side["weather"] = pool.submit(soft, "weather", lambda: build_weather(location["lat"], location["lon"]))
