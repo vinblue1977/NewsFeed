@@ -13,7 +13,7 @@ import { needAttention, sourceHealth } from './health';
 import { externalAttrs, isStandalone, linkAttrs } from './links';
 import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORDER, SPORTS_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, leadPicture, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, coverageHeading, timeAgo, TOPICS, topicLabel, topStory } from './feed';
 import { dayKey, loadRead, markRead } from './briefing';
-import { catchUpSince, dividerAt, dividerLabel, loadLastVisit, MIN_GAP_MS, saveVisit, sinceLabel, sinceWhen } from './visit';
+import { type CatchCard, dividerAt, dividerLabel, loadCard, loadLastVisit, MIN_GAP_MS, openCard, saveCard, saveVisit, sinceLabel, sinceWhen } from './visit';
 import type { HomeView, Route, Section, Story } from './feed';
 import { activePreMarket, dayRange, earningDate, earningDay, EARNINGS_DAYS, type Earning, type Earnings, earningTime, epsLabel, etClock, formatMove, historyChange, isCurrent as marketsCurrent, isMarketNews, marketPhase, earningsToday, preMarketLabel, type PreMarket, signedPercent, stripMoves, type Markets, priceLabel, type Quote, sparkline, upcoming, watchTerms } from './markets';
 import { FAILED, pullMessage, UPDATED, usePullToRefresh } from './pull';
@@ -409,8 +409,8 @@ function QuoteScreen({ markets, earnings, loaded, symbol, now, canGoBack }: { ma
 }
 
 /** The Browse screen (route and name kept as Discovery). Stories you would not otherwise open: the widest coverage, the newest, and the feed's sub-topics. A sub-topic opens its own list. */
-function DiscoveryScreen({ feed, loaded, failed, now, sub, shown, onMore, onOpenSub, onRetry, canGoBack, cornersCollapsed, onToggleCorners, following, onFollow, hiddenSections, sectionOrder, catchSince }: {
-  hiddenSections: string[]; sectionOrder: string[]; catchSince: number | undefined;
+function DiscoveryScreen({ feed, loaded, failed, now, sub, shown, onMore, onOpenSub, onRetry, canGoBack, cornersCollapsed, onToggleCorners, following, onFollow, hiddenSections, sectionOrder, card }: {
+  hiddenSections: string[]; sectionOrder: string[]; card: CatchCard | undefined;
   cornersCollapsed: boolean; onToggleCorners: () => void; following: string[]; onFollow: (key: string) => void;
   feed: Feed | undefined; loaded: boolean; failed: boolean; now: Date; sub: string | undefined; shown: number; onMore: () => void; onOpenSub: () => void;
   onRetry: () => void; canGoBack: boolean;
@@ -419,7 +419,7 @@ function DiscoveryScreen({ feed, loaded, failed, now, sub, shown, onMore, onOpen
   const sportsAll = useMemo(() => (feed ? stories(feed, 'sports') : []), [feed]);
   const filmAll = useMemo(() => (feed ? stories(feed, 'entertainment') : []), [feed]);  // Browse has no film tiles now; this only sends an old bookmarked film link to the Films tab
   const browseOnlyAll = useMemo(() => (feed ? stories(feed, 'science') : []), [feed]);  // not in For you
-  const onForYou = useMemo(() => (feed ? forYou(feed, all, now, hiddenSections, sectionOrder, catchSince).seen : undefined), [feed, all, now, hiddenSections, sectionOrder, catchSince]);  // Browse is "beyond your top stories": nothing For You already shows
+  const onForYou = useMemo(() => (feed ? forYou(feed, all, now, hiddenSections, sectionOrder, card).seen : undefined), [feed, all, now, hiddenSections, sectionOrder, card]);  // Browse is "beyond your top stories": nothing For You already shows
   const found = useMemo(() => discovery(all, now, browseOnlyAll, onForYou), [all, browseOnlyAll, now, onForYou]);
   const inSub = useMemo(() => {
     if (!sub) return [];
@@ -1589,20 +1589,15 @@ export function App() {
     };
   }, [theme]);
   const list = useMemo(() => (feed ? stories(feed, topic) : []), [feed, topic]);
-  const lead = useMemo(() => (feed ? topStory(list, now) : undefined), [feed, list, now]);
-  const full = useMemo(() => (feed && lead ? coverage(feed, lead) : []), [feed, lead]);
-  const followed = useMemo(() => {
-    if (!feed || topic !== 'all' || settings.following.length === 0) return [];
-    const pool = [...list, ...stories(feed, 'sports'), ...stories(feed, 'entertainment'), ...stories(feed, 'science')].sort((a, b) => b.item.published.localeCompare(a.item.published));
-    return followGroups(settings.following, pool, new Set(lead ? [lead.item.id] : []));
-  }, [feed, list, lead, topic, settings.following]);
   const today = dayKey(now);
   const [readState, setReadState] = useState(() => ({ day: today, ids: loadRead(today) }));
   const readIds = readState.day === today ? readState.ids : loadRead(today);  // a new day starts with nothing read
   const openBrief = (id: string) => setReadState({ day: today, ids: markRead(today, id) });
   const [since, setSince] = useState(() => sinceWhen(loadLastVisit(), Date.now()));  // where "new" starts; kept for the whole sitting
-  // The "catch me up" card's start; undefined: no card. Dismissing needs no storage of its own: the visit just saved is too recent for a card after a reload.
-  const [catchSince, setCatchSince] = useState(() => catchUpSince(loadLastVisit(), Date.now()));
+  // The "catch me up" card. It is read before the effect below records this visit.
+  const [card, setCard] = useState(() => openCard(loadLastVisit(), Date.now(), loadCard()));
+  useEffect(() => { if (card) saveCard(card); }, [card]);
+  const liveCard = card?.dismissed ? undefined : card;
   useEffect(() => {
     saveVisit(Date.now());
     let hiddenAt: number | undefined;
@@ -1613,9 +1608,10 @@ export function App() {
         saveVisit(t);
         return;
       }
-      if (hiddenAt !== undefined && t - hiddenAt >= MIN_GAP_MS) {  // a short absence is the same sitting: keep the divider and the card as they were
+      if (hiddenAt !== undefined && t - hiddenAt >= MIN_GAP_MS) {  // a short absence is the same sitting: keep the divider where it was
         setSince(sinceWhen(hiddenAt, t));
-        setCatchSince(catchUpSince(hiddenAt, t));
+        const previous = hiddenAt;
+        setCard((c) => openCard(previous, t, c));  // only a long absence (or old age) replaces the card
       }
       saveVisit(t);
     };
@@ -1623,10 +1619,22 @@ export function App() {
     return () => { document.removeEventListener('visibilitychange', onChange); };
   }, []);
   // The catch-up card, the briefing and the sections share one memory of what is on screen, so a story shows once in them (Following is the user's own pick and may repeat one).
-  const { caughtUp, brief, grouped } = useMemo(() => {
-    if (topic !== 'all' || !feed) return { caughtUp: [], brief: [], grouped: [] };
-    return forYou(feed, list, now, settings.hiddenSections, settings.sectionOrder, catchSince);
-  }, [feed, list, now, topic, settings.hiddenSections, settings.sectionOrder, catchSince]);
+  const page = useMemo(() => {
+    if (topic !== 'all' || !feed) return undefined;
+    return forYou(feed, list, now, settings.hiddenSections, settings.sectionOrder, liveCard);
+  }, [feed, list, now, topic, settings.hiddenSections, settings.sectionOrder, liveCard]);
+  const { caughtUp = [], brief = [], grouped = [] } = page ?? {};
+  useEffect(() => {  // the first rows from a current feed are kept, so they do not move while being read
+    if (!liveCard || liveCard.ids || !feed || caughtUp.length === 0 || isStale(feed.generated, new Date(liveCard.at))) return;
+    setCard({ ...liveCard, ids: caughtUp.map((s) => s.item.id) });
+  }, [liveCard, feed, caughtUp]);
+  const lead = useMemo(() => (page ? page.lead : feed ? topStory(list, now) : undefined), [page, feed, list, now]);
+  const full = useMemo(() => (feed && lead ? coverage(feed, lead) : []), [feed, lead]);
+  const followed = useMemo(() => {
+    if (!feed || topic !== 'all' || settings.following.length === 0) return [];
+    const pool = [...list, ...stories(feed, 'sports'), ...stories(feed, 'entertainment'), ...stories(feed, 'science')].sort((a, b) => b.item.published.localeCompare(a.item.published));
+    return followGroups(settings.following, pool, new Set(lead ? [lead.item.id] : []));
+  }, [feed, list, lead, topic, settings.following]);
   const politics = useMemo(() => (topic === 'us' && feed ? stories(feed, 'politics') : []), [feed, topic]);  // the US tab's strip: a teaser for the Politics chip
   const rest = list.filter((s) => s.item.id !== lead?.item.id);
   const dividerAtShown = since === undefined ? -1 : dividerAt(rest.slice(0, shown), since);  // flat list of a topic tab, newest first
@@ -1703,7 +1711,7 @@ export function App() {
         <PullIndicator {...pull} />
         <DiscoveryScreen key={route.sub ?? ''} feed={feed} loaded={load.state === 'ready'} failed={load.state === 'error'} now={now} sub={route.sub}
           shown={subShown} onMore={() => setSubShown((n) => n + PAGE)} onOpenSub={() => setSubShown(PAGE)} following={settings.following} onFollow={toggleFollowing}
-          hiddenSections={settings.hiddenSections} sectionOrder={settings.sectionOrder} catchSince={catchSince}
+          hiddenSections={settings.hiddenSections} sectionOrder={settings.sectionOrder} card={liveCard}
           canGoBack={inAppNavs.current > 0} cornersCollapsed={settings.cornersCollapsed} onToggleCorners={toggleCorners} onRetry={() => { setLoad({ state: 'loading' }); refresh(); }} />
         <TabBar current="discovery" />
       </>
@@ -1840,7 +1848,7 @@ export function App() {
         {topic === 'tech' && kernel && kernelFresh(kernel.generated, now) && <KernelTable kernel={kernel} collapsed={settings.kernelCollapsed} onToggle={toggleKernel} />}
         {topic === 'all' && weather && <WeatherStrip weather={weather} stale={weatherStale} now={now} />}
         {topic === 'all' && <MarketsStrip markets={markets} earnings={earnings} hidden={settings.hiddenTickers} now={now} />}
-        {topic === 'all' && catchSince !== undefined && caughtUp.length > 0 && <CatchUp stories={caughtUp} since={catchSince} read={readIds} onOpen={openBrief} onDismiss={() => setCatchSince(undefined)} now={now} />}
+        {liveCard && caughtUp.length > 0 && <CatchUp stories={caughtUp} since={liveCard.since} read={readIds} onOpen={openBrief} onDismiss={() => setCard({ ...liveCard, dismissed: true })} now={now} />}
         {topic === 'all' && <Briefing stories={brief} read={readIds} onOpen={openBrief} now={now} fact={factFor(facts, today)} />}
 
         {lead && (

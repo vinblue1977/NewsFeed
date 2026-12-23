@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { KeyValue } from './briefing';
 import type { Story } from './feed';
 import type { Item } from './types';
-import { CATCH_UP_GAP_MS, catchUpSince, countNew, dividerAt, dividerLabel, loadLastVisit, sinceLabel, MAX_GAP_MS, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
+import { CATCH_UP_GAP_MS, CARD_TTL_MS, type CatchCard, catchUpSince, countNew, loadCard, openCard, saveCard, dividerAt, dividerLabel, loadLastVisit, sinceLabel, MAX_GAP_MS, MIN_GAP_MS, saveVisit, sinceWhen } from './visit';
 
 const story = (id: string, published: string): Story => ({
   item: { id, title: id, url: `https://x/${id}`, summary: '', published, source: 's', topic: 'us' } as Item,
@@ -56,6 +56,39 @@ describe('catch up', () => {
     const since = new Date(2026, 10, 17, 8, 5).getTime();
     expect(sinceLabel(since, new Date(2026, 10, 17, 18, 0), 'en-US')).toMatch(/^since 8:05\s?AM$/);
     expect(sinceLabel(since, new Date(2026, 10, 18, 9, 0), 'en-US')).toMatch(/^since Nov 17\D+8:05\s?AM$/);
+  });
+});
+
+describe('catch-up card', () => {
+  const card: CatchCard = { since: SINCE, at: SINCE + CATCH_UP_GAP_MS, ids: ['a'] };
+
+  it('round-trips through the phone and ignores junk', () => {
+    const kv = memory();
+    expect(loadCard(kv)).toBeUndefined();
+    saveCard(card, kv);
+    expect(loadCard(kv)).toEqual(card);
+    saveCard({ ...card, dismissed: true }, kv);
+    expect(loadCard(kv)?.dismissed).toBe(true);
+    for (const junk of ['{', '7', '{"since":"x"}']) {
+      kv.data.set('news.catchUp', junk);
+      expect(loadCard(kv)).toBeUndefined();
+    }
+    const blocked: KeyValue = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('quota'); } };
+    expect(loadCard(blocked)).toBeUndefined();
+    expect(() => { saveCard(card, blocked); }).not.toThrow();
+  });
+  it('stays through a reload or a shorter absence, dismissed or not', () => {
+    const later = card.at + 3_600_000;
+    expect(openCard(later - 1000, later, card)).toBe(card);  // a reload
+    expect(openCard(card.at, card.at + CATCH_UP_GAP_MS - 1, card)).toBe(card);
+    const dismissed: CatchCard = { ...card, dismissed: true };
+    expect(openCard(later - 1000, later, dismissed)).toBe(dismissed);
+  });
+  it('is replaced after a long absence, and expires', () => {
+    const now = card.at + CATCH_UP_GAP_MS;
+    expect(openCard(card.at, now, { ...card, dismissed: true })).toEqual({ since: card.at, at: now });
+    expect(openCard(card.at + CARD_TTL_MS - 1000, card.at + CARD_TTL_MS, card)).toBeUndefined();
+    expect(openCard(undefined, card.at, undefined)).toBeUndefined();
   });
 });
 

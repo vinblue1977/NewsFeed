@@ -941,21 +941,24 @@ describe('catch me up', () => {
     item: { id: `s${n}`, title: TITLES[n] ?? `t${n}`, url: `https://x/${n}`, summary: '', published: at, source: 'a', topic: 'us' }, cluster: undefined, sources,
   });
   const ids = (list: Story[]) => list.map((s) => s.item.id);
+  const card = (since = SINCE) => ({ since, at: NOW.getTime() });
+  const none: Feed = { generated: NOW.toISOString(), items: [], clusters: [] };
+  const pick = (list: Story[], seen?: ReturnType<typeof seenStories>) => catchUp(none, list, card(), seen);
 
   it('lists the newest-since-the-visit stories with the most outlets, five at most', () => {
     const list = [made(0, 2), made(1, 7), made(2, 3), made(3, 9, '2026-11-17T11:00:00Z'), made(4, 1), made(5, 4), made(6, 5), made(3, 6)];
-    expect(ids(catchUp(list, SINCE))).toEqual(['s1', 's3', 's6', 's5', 's2']);
-    expect(catchUp(list, SINCE)).toHaveLength(CATCH_UP_SIZE);
+    expect(ids(pick(list))).toEqual(['s1', 's3', 's6', 's5', 's2']);
+    expect(pick(list)).toHaveLength(CATCH_UP_SIZE);
   });
   it('breaks a tie by the newer story', () => {
-    expect(ids(catchUp([made(0, 2, '2026-11-17T13:00:00Z'), made(1, 2, '2026-11-17T16:00:00Z'), made(2, 2)], SINCE))).toEqual(['s1', 's2', 's0']);
+    expect(ids(pick([made(0, 2, '2026-11-17T13:00:00Z'), made(1, 2, '2026-11-17T16:00:00Z'), made(2, 2)]))).toEqual(['s1', 's2', 's0']);
   });
   it('is empty when fewer than three qualify, and passes over what is already seen', () => {
     const list = [made(0, 2), made(1, 2), made(2, 2)];
-    expect(catchUp(list.slice(0, 2), SINCE)).toEqual([]);
+    expect(pick(list.slice(0, 2))).toEqual([]);
     const seen = seenStories();
     seen.add(made(0, 2));
-    expect(catchUp(list, SINCE, seen)).toEqual([]);
+    expect(pick(list, seen)).toEqual([]);
   });
 
   const feed: Feed = {
@@ -965,7 +968,7 @@ describe('catch me up', () => {
     }))),
     clusters: TITLES.map((title, n) => ({ id: `c${n}`, title, topic: 'us', lead: `${n}-AP`, published: '2026-11-17T15:00:00Z', sources: 2, items: [`${n}-AP`, `${n}-BBC`] })),
   };
-  const page = (f: Feed, since?: number) => forYou(f, stories(f, 'all'), NOW, [], [], since);
+  const page = (f: Feed, since?: number) => forYou(f, stories(f, 'all'), NOW, [], [], since === undefined ? undefined : card(since));
 
   it('shows no story twice on For you', () => {
     const { lead, caughtUp, brief, grouped } = page(feed, SINCE);
@@ -984,5 +987,27 @@ describe('catch me up', () => {
     expect(page(withoutSources(feed, ['BBC']), SINCE).caughtUp).toEqual([]);  // one outlet left per story
     const muted = page(withoutMuted(feed, ['volcano', 'senate']), SINCE);
     expect(muted.caughtUp.map((s) => s.item.title).filter((t) => /Volcano|Senate/.test(t))).toEqual([]);
+  });
+
+  const rows = (f: Feed, c: Parameters<typeof catchUp>[2]) => catchUp(f, stories(f, 'all'), c).map((s) => s.cluster?.id);
+  const withItem = (over: Partial<Item>): Feed => ({ ...feed, items: [...feed.items, { ...(feed.items[0] as Item), id: 'extra', source: 'NPR', ...over }] });
+
+  it('leaves out a story that began before the last visit, however new its lead, or after this one started', () => {
+    expect(rows(feed, card())).toContain('c0');
+    expect(rows(withItem({ published: '2026-11-17T09:00:00Z' }), card())).not.toContain('c0');
+    expect(rows(feed, { since: SINCE, at: Date.parse('2026-11-17T14:00:00Z') })).toEqual([]);
+  });
+  it('keeps chosen rows in order, following a story to a new lead and dropping one that is gone', () => {
+    const chosen = { ...card(), ids: ['3-BBC', '1-AP', 'gone', '0-AP'] };
+    expect(rows(feed, chosen)).toEqual(['c3', 'c1', 'c0']);
+    const grown: Feed = { ...feed, clusters: feed.clusters.map((c) => (c.id === 'c0' ? { ...c, lead: 'extra', sources: 9 } : c)) };
+    expect(rows({ ...grown, items: withItem({}).items }, chosen)).toEqual(['c3', 'c1', 'c0']);
+  });
+  it('moves the top story, not the chosen rows, when the two would be the same', () => {
+    const top = page(feed).lead as Story;
+    const chosen = { ...card(), ids: [top.item.id] };
+    const { lead, caughtUp } = forYou(feed, stories(feed, 'all'), NOW, [], [], chosen);
+    expect(ids(caughtUp)).toEqual([top.item.id]);
+    expect(lead?.item.id).not.toBe(top.item.id);
   });
 });
