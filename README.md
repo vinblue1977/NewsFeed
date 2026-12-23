@@ -11,6 +11,8 @@ make install   # Python (uv if installed) + Node tools
 make check     # everything CI runs: privacy, lint, tests, frontend, audit, synth
 ```
 
+**Private names.** The repo is public, so the privacy guard can also block names that must never appear in it (town, village, school, people). The list itself stays out of the repo. Write one name per line in `.git/info/private-names` (`git rev-parse --git-common-dir` finds the folder from a worktree) for local runs, and put the same lines in an Actions secret `PRIVATE_NAMES` for CI. Matching ignores case and takes whole words, in files, file names and commit messages; only the place is printed, never the name. Without a list the name check says it was skipped.
+
 ## Deploying
 
 Deploys run from CI on every push to `main`, through GitHub OIDC (no stored keys). One-time setup, in this order:

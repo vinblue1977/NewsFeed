@@ -85,7 +85,9 @@ jobs:
       - name: Privacy guard
         run: make privacy
         env:
-          PII_DENYLIST: ${{ secrets.PII_DENYLIST }}  # private names to block; never printed
+          # Private names to block, never printed. Empty on forks and Dependabot runs: that check is then skipped.
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}  # one per line
+          PII_DENYLIST: ${{ secrets.PII_DENYLIST }}  # comma-separated
           # Only this PR's own commits (a PR checkout also holds a synthetic merge commit); empty scans all history.
           PRIVACY_LOG_RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
       - name: Lint (ruff with Bandit security rules, pyright types)
