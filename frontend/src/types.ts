@@ -1,4 +1,4 @@
-export type Topic = 'us' | 'world' | 'india' | 'sports' | 'tech' | 'business' | 'entertainment' | 'science' | 'health' | 'opinion' | 'local' | 'chicago';
+export type Topic = 'us' | 'world' | 'india' | 'sports' | 'tech' | 'business' | 'entertainment' | 'science' | 'local' | 'chicago';
 
 export interface Item {
   id: string;

@@ -418,7 +418,7 @@ function DiscoveryScreen({ feed, loaded, failed, now, sub, shown, onMore, onOpen
   const all = useMemo(() => (feed ? stories(feed, 'all') : []), [feed]);
   const sportsAll = useMemo(() => (feed ? stories(feed, 'sports') : []), [feed]);
   const filmAll = useMemo(() => (feed ? stories(feed, 'entertainment') : []), [feed]);  // Browse has no film tiles now; this only sends an old bookmarked film link to the Films tab
-  const browseOnlyAll = useMemo(() => (feed ? [...stories(feed, 'science'), ...stories(feed, 'health'), ...stories(feed, 'opinion')] : []), [feed]);  // not in For you; health and opinion have no tile, only an old link or a follow opens them
+  const browseOnlyAll = useMemo(() => (feed ? stories(feed, 'science') : []), [feed]);  // not in For you
   const onForYou = useMemo(() => (feed ? forYou(feed, all, now, hiddenSections, sectionOrder).seen : undefined), [feed, all, now, hiddenSections, sectionOrder]);  // Browse is "beyond your top stories": nothing For You already shows
   const found = useMemo(() => discovery(all, now, browseOnlyAll, onForYou), [all, browseOnlyAll, now, onForYou]);
   const inSub = useMemo(() => {
@@ -1571,7 +1571,7 @@ export function App() {
   const full = useMemo(() => (feed && lead ? coverage(feed, lead) : []), [feed, lead]);
   const followed = useMemo(() => {
     if (!feed || topic !== 'all' || settings.following.length === 0) return [];
-    const pool = [...list, ...stories(feed, 'sports'), ...stories(feed, 'entertainment'), ...stories(feed, 'science'), ...stories(feed, 'health'), ...stories(feed, 'opinion')].sort((a, b) => b.item.published.localeCompare(a.item.published));
+    const pool = [...list, ...stories(feed, 'sports'), ...stories(feed, 'entertainment'), ...stories(feed, 'science')].sort((a, b) => b.item.published.localeCompare(a.item.published));
     return followGroups(settings.following, pool, new Set(lead ? [lead.item.id] : []));
   }, [feed, list, lead, topic, settings.following]);
   const today = dayKey(now);

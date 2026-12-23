@@ -206,8 +206,6 @@ def test_source_list_is_sane() -> None:
         "business",
         "entertainment",
         "science",
-        "health",
-        "opinion",
         "chicago",
     }
     assert {s.subtopic for s in SOURCES if s.topic == "us"} == {None, "politics"}

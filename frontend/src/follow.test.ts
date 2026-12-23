@@ -116,3 +116,13 @@ describe('the removed Gadgets tile', () => {
     expect(followLabel({ kind: 'topic', id: 'gadgets' })).toBe('Gadgets');
   });
 });
+
+describe('the removed Health and Opinion topics', () => {
+  it('leaves an old follow readable and empty, so it can still be unfollowed', () => {
+    const keys = [topicKey('health'), topicKey('opinion')];
+    expect(cleanFollows(keys)).toEqual(keys);
+    expect(followGroups(keys, [])).toEqual([]);
+    expect(['health', 'opinion'].map((id) => followLabel({ kind: 'topic', id }))).toEqual(['Health', 'Opinion']);
+    expect(toggleFollow(keys, topicKey('health'))).toEqual([topicKey('opinion')]);
+  });
+});

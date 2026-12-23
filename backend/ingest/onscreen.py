@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 # feed.ts TAB_ONLY_TOPICS: not in For you
-TAB_ONLY = frozenset({"local", "sports", "entertainment", "science", "health", "opinion"})
+TAB_ONLY = frozenset({"local", "sports", "entertainment", "science"})
 NEWS_TABS = ("us", "world", "india", "tech", "business")  # feed.ts TOPICS: the topic tabs on the home screen
 PAGE = 30  # App.tsx PAGE: rows of a topic tab and of Local before "Show more"; every row shows a thumbnail
 SECTION_ROWS = 6  # feed.ts PER_SECTION (3) per For you, Sports or Entertainment section, with spares for passed-over duplicates
@@ -150,7 +150,7 @@ def on_screen(items: list[dict[str, Any]], clusters: list[dict[str, Any]], now: 
         stories[0][0] for stories in shown.values() if stories
     ]  # each tab opens with its newest story (or a widely covered one)
     # Browse's lists: every For you story plus the Browse-only topics
-    browse = [*every, *tabs["science"], *tabs["health"], *tabs["opinion"]]
+    browse = [*every, *tabs["science"]]
     lists = [
         *(item for t in (*NEWS_TABS, "ai", "local") for item, _ in shown[t][:PAGE]),
         # the Politics chip and Browse's Linux tile: a page of each

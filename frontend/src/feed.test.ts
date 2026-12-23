@@ -610,25 +610,20 @@ describe('the fixed corners', () => {
   it('send an old Gadgets link to Browse', () => {
     expect(parseRoute('#/discovery/gadgets')).toEqual({ kind: 'discovery' });
   });
-  const sub = (id: string, topic: 'world' | 'tech' | 'science' | 'health' | 'opinion' | 'us' | 'sports' | 'business', subtopic: string | undefined, published: string) =>
+  const sub = (id: string, topic: 'world' | 'tech' | 'science' | 'us' | 'sports' | 'business', subtopic: string | undefined, published: string) =>
     ({ item: { id, title: id, url: 'https://x.test', summary: '', published, source: 's', topic, ...(subtopic ? { subtopic } : {}) }, cluster: undefined, sources: 1 });
   it('are Linux then Science and Space, whatever was published last', () => {
     const list = [
       sub('p', 'us', 'politics', '2026-11-16T11:59:00Z'), sub('s', 'science', 'science', '2026-11-16T11:00:00Z'),
-      sub('g', 'tech', 'linux', '2026-11-16T10:00:00Z'), sub('h', 'health', 'health', '2026-11-16T08:00:00Z'), sub('o', 'opinion', 'opinion', '2026-11-16T08:30:00Z'), sub('w', 'world', undefined, '2026-11-16T09:00:00Z'),
+      sub('g', 'tech', 'linux', '2026-11-16T10:00:00Z'), sub('w', 'world', undefined, '2026-11-16T09:00:00Z'),
       sub('n', 'sports', 'nfl', '2026-11-16T11:58:00Z'), sub('b', 'business', 'markets', '2026-11-16T11:57:00Z'),
     ];
     const corners = discovery(list, now).corners;
     expect(corners.map((c) => c.label)).toEqual(['Linux', 'Science and Space']);
     expect(corners.map((c) => subtopicRoute(c.topic, c.id))).toEqual([...CORNER_ROUTES]);
   });
-  it('give health and opinion no tile, keep them out of For you, and still parse an old link', () => {
-    const feed: Feed = { generated: '2026-11-16T11:00:00Z', items: [sub('u', 'us', undefined, '2026-11-16T10:00:00Z').item, sub('h', 'health', 'health', '2026-11-16T10:00:00Z').item, sub('o', 'opinion', 'opinion', '2026-11-16T10:00:00Z').item], clusters: [] };
-    expect(stories(feed, 'all').map((s) => s.item.id)).toEqual(['u']);
-    const extra = [...stories(feed, 'health'), ...stories(feed, 'opinion')];
-    expect(discovery(stories(feed, 'all'), now, extra).corners.map((c) => [c.id, c.total, subtopicRoute(c.topic, c.id)])).toEqual([]);
-    expect(parseRoute('#/discovery/opinion')).toEqual({ kind: 'discovery', sub: 'opinion' });
-    expect(['health', 'opinion'].map(subtopicLabel)).toEqual(['Health', 'Opinion']);
+  it('send the old Health and Opinion links to Browse', () => {
+    for (const id of ['health', 'opinion']) expect(parseRoute(`#/discovery/${id}`)).toEqual({ kind: 'discovery' });
   });
   it('leave out a tile that has no stories', () => {
     expect(discovery([sub('g', 'tech', 'linux', '2026-11-16T11:00:00Z')], now).corners.map((c) => c.id)).toEqual(['linux']);
