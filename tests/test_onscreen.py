@@ -57,7 +57,7 @@ def test_local_science_and_browse_lists_are_covered_and_each_id_is_listed_once()
         row("sci", "science", 50, "science"),
         row("hea", "health", 55, "health"),
         row("opi", "opinion", 45, "opinion"),
-        row("gad", "tech", 60, "gadgets"),
+        row("gad", "tech", 60, "linux"),
         row("bad", "world", 0),
     ]
     items[3]["published"] = "not a date"
@@ -97,25 +97,25 @@ def test_the_politics_chip_gets_pictures_when_the_us_tab_is_full_of_other_storie
     assert {"p0", "p1", "p2"} <= set(ids)
 
 
-def test_gadgets_get_a_page_of_pictures_and_stay_out_of_the_technology_section(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_linux_stories_get_a_page_of_pictures_and_stay_out_of_the_technology_section(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(onscreen, "PAGE", 2)
     monkeypatch.setattr(onscreen, "SUB_ROWS", 0)
     monkeypatch.setattr(onscreen, "SECTION_ROWS", 1)
     newer = [row("t1", "tech", 1), row("t2", "tech", 2)]  # the Technology section's one row, and a full Technology page
-    gadgets = [row(f"g{n}", "tech", 10 + n, "gadgets") for n in range(2)]
-    ids = on_screen([*newer, *gadgets], [], NOW)
-    assert {"g0", "g1"} <= set(ids)  # the Gadgets tile's first page is covered
-    assert ("tech", None, "gadgets") in onscreen.SECTIONS  # the Technology section leaves gadgets out
+    linux = [row(f"g{n}", "tech", 10 + n, "linux") for n in range(2)]
+    ids = on_screen([*newer, *linux], [], NOW)
+    assert {"g0", "g1"} <= set(ids)  # the Linux tile's first page is covered
+    assert ("tech", None, "linux") in onscreen.SECTIONS  # the Technology section leaves Linux out
 
 
-def test_the_technology_chip_gets_its_own_first_page_when_gadgets_are_newer(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_technology_chip_gets_its_own_first_page_when_linux_stories_are_newer(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(onscreen, "PAGE", 2)
     monkeypatch.setattr(onscreen, "SUB_ROWS", 0)
     monkeypatch.setattr(onscreen, "SECTION_ROWS", 0)
-    gadgets = [row(f"g{n}", "tech", n, "gadgets") for n in range(4)]  # newer than every plain tech story
+    linux = [row(f"g{n}", "tech", n, "linux") for n in range(4)]  # newer than every plain tech story
     plain = [row(f"t{n}", "tech", 20 + n) for n in range(3)]
-    ids = on_screen([*gadgets, *plain], [], NOW)
-    assert {"t0", "t1"} <= set(ids)  # the chip's first page gets pictures, not the gadget rows ahead of it
+    ids = on_screen([*linux, *plain], [], NOW)
+    assert {"t0", "t1"} <= set(ids)  # the chip's first page gets pictures, not the Linux rows ahead of it
 
 
 def test_ai_stories_get_the_ai_chips_pictures_and_the_technology_chip_keeps_its_own(monkeypatch: pytest.MonkeyPatch) -> None:

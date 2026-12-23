@@ -11,7 +11,7 @@ const mk = (id: string, title: string, o: { topic?: Topic; sub?: string; summary
 
 describe('follow keys', () => {
   it('reads topic and keyword follows and rejects the rest', () => {
-    expect(parseFollow('topic:gadgets')).toEqual({ kind: 'topic', id: 'gadgets' });
+    expect(parseFollow('topic:linux')).toEqual({ kind: 'topic', id: 'linux' });
     expect(parseFollow('kw:US election, midterms')).toEqual({ kind: 'keyword', words: ['US election', 'midterms'], skip: [] });
     for (const bad of ['topic:', 'topic:Bad Id', 'kw:', 'kw: , ,', 'nope', '']) expect(parseFollow(bad)).toBeUndefined();
   });
@@ -38,14 +38,14 @@ describe('follow keys', () => {
   });
 
   it('labels a topic by its title and a keyword by its first word', () => {
-    expect(followLabel({ kind: 'topic', id: 'gadgets' })).toBe('Gadgets');
+    expect(followLabel({ kind: 'topic', id: 'linux' })).toBe('Linux');
     expect(followLabel({ kind: 'keyword', words: ['US election', 'midterms'], skip: [] })).toBe('US election');
   });
 });
 
 describe('followGroups', () => {
   const pool = [
-    mk('t1', 'New phone leak', { topic: 'tech', sub: 'gadgets', at: '2026-11-20T12:00:00Z' }),
+    mk('t1', 'New phone leak', { topic: 'tech', sub: 'linux', at: '2026-11-20T12:00:00Z' }),
     mk('e1', 'US election: polls open in key states', { at: '2026-11-20T11:00:00Z' }),
     mk('e2', 'Why the selection process matters', { at: '2026-11-20T10:30:00Z' }),
     mk('e3', 'Voters weigh in', { summary: 'The midterms are close', topic: 'world', at: '2026-11-20T10:00:00Z' }),
@@ -54,8 +54,8 @@ describe('followGroups', () => {
   ];
 
   it('groups a followed topic by its sub-topic, with the route of its list', () => {
-    const [g] = followGroups([topicKey('gadgets'), topicKey('nfl'), topicKey('world')], pool);
-    expect(g).toMatchObject({ label: 'Gadgets', total: 1, route: '#/discovery/gadgets' });
+    const [g] = followGroups([topicKey('linux'), topicKey('nfl'), topicKey('world')], pool);
+    expect(g).toMatchObject({ label: 'Linux', total: 1, route: '#/discovery/linux' });
     const all = followGroups([topicKey('nfl'), topicKey('world')], pool);
     expect(all.map((x) => [x.label, x.route])).toEqual([['NFL', '#/sports/nfl'], ['World News', '#/discovery/world']]);
   });
@@ -101,11 +101,18 @@ describe('followGroups', () => {
   });
 
   it('never shows a story twice, nor one in skip, and leaves out a follow with nothing new', () => {
-    const groups = followGroups(['kw:election', 'kw:polls', topicKey('gadgets')], pool, new Set(['t1']));
-    expect(groups.map((g) => g.label)).toEqual(['election']);  // polls' only match was shown above; Gadgets' only story is skipped
+    const groups = followGroups(['kw:election', 'kw:polls', topicKey('linux')], pool, new Set(['t1']));
+    expect(groups.map((g) => g.label)).toEqual(['election']);  // polls' only match was shown above; Linux's only story is skipped
   });
 
   it('skips unreadable keys', () => {
     expect(followGroups(['bad', 'topic:'], pool)).toEqual([]);
+  });
+});
+
+describe('the removed Gadgets tile', () => {
+  it('leaves an old follow readable and empty, so it can still be unfollowed', () => {
+    expect(followGroups([topicKey('gadgets')], [])).toEqual([]);
+    expect(followLabel({ kind: 'topic', id: 'gadgets' })).toBe('Gadgets');
   });
 });
