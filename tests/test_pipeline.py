@@ -12,7 +12,7 @@ from ingest import handler as handler_module
 from ingest import pipeline
 from ingest.config import earnings_name, watch_name
 from ingest.feeds import FeedError
-from ingest.pipeline import carry_over, collect, headline_like, local_sources
+from ingest.pipeline import _rules, carry_over, collect, headline_like, local_sources, screen
 from ingest.sources import SOURCES, Source
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
@@ -67,7 +67,7 @@ def src(id: str, host: str, **kw: Any) -> Source:  # noqa: A002
 
 def test_a_news_only_source_drops_page_titles_and_keeps_headlines() -> None:
     page = rss(
-        ("Home | Tripp School", "https://x.example/p1", "", "Fri, 13 Nov 2026 10:00:00 GMT"),
+        ("Home | Brook School", "https://x.example/p1", "", "Fri, 13 Nov 2026 10:00:00 GMT"),
         ("Board adopts the new school calendar", "https://x.example/p2", "", "Fri, 13 Nov 2026 09:00:00 GMT"),
     )
     school = Source("official", "official", "https://school.example/f", "local", trusted=True, news_only=True)
@@ -146,25 +146,25 @@ def test_only_an_official_google_news_search_keeps_just_headline_like_titles() -
 @pytest.mark.parametrize(
     ("title", "headline"),
     [
-        ("District 102 Honor Local Heroes Across Schools on Veterans Day", True),
-        ("Superintendent McIntyre Recognizes Board Members Ahead of Appreciation Day", True),
-        ("- Aptakisic-Tripp School District 102", False),  # just the site name
-        ("District 102", False),
-        ("Home | Aptakisic Junior High School", False),  # a page title
-        ("Board votes 5-2 on new calendar | Aptakisic-Tripp School District 102", True),  # "Headline | Publisher"
-        ("Events | Aptakisic Junior High School", False),
+        ("District 999 Honor Local Heroes Across Schools on Veterans Day", True),
+        ("Superintendent Rivera Recognizes Board Members Ahead of Appreciation Day", True),
+        ("- Meadow-Brook School District 999", False),  # just the site name
+        ("District 999", False),
+        ("Home | Meadow Junior High School", False),  # a page title
+        ("Board votes 5-2 on new calendar | Meadow-Brook School District 999", True),  # "Headline | Publisher"
+        ("Events | Meadow Junior High School", False),
         (
-            "aptakisic-tripp school district 102 - Aptakisic-Tripp School District 102",
+            "meadow-brook school district 999 - Meadow-Brook School District 999",
             False,
         ),  # the name in another case, then nothing
         ("Snow day declared", True),  # a short headline is still a headline
         ("Board adopts calendar", True),
         ("Home 2 3 4", False),  # digits are not words
-        ("Pritchett Elementary", False),
+        ("Maple Elementary", False),
     ],
 )
 def test_headline_like_tells_a_headline_from_a_page_title(title: str, headline: bool) -> None:
-    assert headline_like({"title": title, "source": "Aptakisic-Tripp School District 102"}) is headline
+    assert headline_like({"title": title, "source": "Meadow-Brook School District 999"}) is headline
 
 
 def test_alert_feeds_are_trusted_official_sources_marked_for_push() -> None:
@@ -2168,3 +2168,44 @@ def test_tom_s_guide_shopping_posts_are_dropped_and_its_news_stays() -> None:
     )
     items, _ = collect([_real("tomsguide")], now=NOW, fetcher=lambda url: docs)
     assert sorted(i["title"] for i in items) == sorted(kept)
+
+
+@pytest.mark.parametrize(
+    ("title", "news_only", "kept"),
+    [
+        ("Oakwood Elementary School", True, False),
+        ("Oakwood Junior High School", True, False),
+        ("North Oak Early Learning Center", True, False),
+        ("Oakwood High School | Example District", True, False),
+        ("Holiday Hours", False, False),
+        ("Office Hours", True, False),
+        ("Fire Closes Oakwood Elementary School", True, True),
+        ("Students Return to Oakwood Elementary School", True, True),
+        ("Police Investigate Oakwood High School", True, True),
+        ("Lockdown Lifted Oakwood High School", True, True),
+        ("Calendar | Village Announces Closure", False, True),
+        ("Shooting Near Oakwood High School", True, True),
+        ("Oakwood Elementary School", False, True),  # only a site search returns page titles
+        ("Village Sets Holiday Hours For Offices", False, True),
+        ("The Job Center will be closed December 24 and 25.", False, True),
+    ],
+)
+def test_bare_page_titles_from_local_sources_are_dropped(title: str, news_only: bool, kept: bool) -> None:
+    source = Source("official", "official", "https://school.example/f", "local", trusted=True, news_only=news_only)
+    item = {"title": title, "url": "https://school.example/a", "summary": "", "source": "Example District", "topic": "local"}
+
+    assert (screen(item, source, _rules())[0] is None) is kept
+
+
+def test_an_alert_notice_with_a_summary_keeps_its_bare_title() -> None:
+    source = Source("alert", "alert", "https://village.example/f", "local", trusted=True, alert=True)
+    item = {
+        "title": "Holiday Hours",
+        "url": "https://village.example/a",
+        "summary": "Closed December 24 and 25.",
+        "source": "Village",
+        "topic": "local",
+    }
+
+    assert screen(item, source, _rules())[0] is None
+    assert screen({**item, "summary": ""}, source, _rules())[0] is not None
