@@ -370,8 +370,8 @@ def test_default_getter_uses_the_right_accept_and_a_short_deadline(monkeypatch: 
 
     monkeypatch.setattr(scores, "fetch", fake_fetch)
     build_scores(now=NOW)
-    assert len(calls) == 3
-    assert sorted(kw["accept"] for _, kw in calls) == sorted([scores.JSON_ACCEPT, scores.JSON_ACCEPT, scores.XML_ACCEPT])
+    assert len(calls) == 4
+    assert sorted(kw["accept"] for _, kw in calls) == sorted([*[scores.JSON_ACCEPT] * 3, scores.XML_ACCEPT])
     assert all(kw["deadline_seconds"] == scores.DEADLINE_SECONDS for _, kw in calls)
 
 
@@ -402,3 +402,81 @@ def test_parse_nfl_gives_a_game_not_in_play_only_its_summary() -> None:
         )[0]["url"]
         == "https://example.com/box/2"
     )
+
+
+def results(*events: tuple[str, str]) -> bytes:
+    listed = [{"id": i, "status": status} for i, status in events]
+    return json.dumps({"sports": [{"leagues": [{"events": listed}]}]}).encode()
+
+
+CHASED = b"""<rss><channel>
+<item><title>New Zealand Women 163/5 * v Bangladesh Women 162/10 </title>
+<guid>http://www.cricinfo.com/ci/engine/match/1539526.html</guid></item>
+<item><title>Team A 200 v Team B 250/3 *</title>
+<link>http://www.cricinfo.com/ci/engine/match/2.html?CMP=x</link></item>
+</channel></rss>"""
+
+
+def test_a_cricket_match_espn_calls_over_is_not_live() -> None:
+    answers = {**GOOD, "livescores": CHASED, "header": results(("1539526", "post"), ("2", "in"))}
+    done, test_match = build_scores(getter=make_getter(answers), now=NOW)["cricket"]["entries"]
+    assert done["live"] is False and done["line"] == "New Zealand Women 163/5 v Bangladesh Women 162/10"
+    assert test_match["live"] is True and test_match["line"].endswith("*")  # ahead on first innings, still being played
+
+
+@pytest.mark.parametrize("header", [FeedError("down"), b"garbage", b'{"sports": [1]}'])
+def test_unreadable_cricket_results_leave_the_feed_as_it_is(header: bytes | Exception) -> None:
+    doc = build_scores(getter=make_getter({**GOOD, "livescores": CHASED, "header": header}), now=NOW)
+    assert doc["cricket"]["ok"] is True
+    assert [m["live"] for m in doc["cricket"]["entries"]] == [True, True]
+
+
+def week(season_type: int, number: int, *events: dict[str, Any]) -> bytes:
+    calendar = [
+        {"value": "2", "entries": [{"value": "17"}, {"value": "18"}]},
+        {"value": "3", "entries": [{"value": "1"}]},
+        {"value": "4"},
+    ]
+    doc = {
+        "season": {"type": season_type},
+        "week": {"number": number},
+        "leagues": [{"calendar": calendar}],
+        "events": list(events),
+    }
+    return json.dumps(doc).encode()
+
+
+def nfl_ids(answers: dict[str, bytes | Exception]) -> list[str]:
+    doc = build_scores(
+        getter=make_getter({**answers, "atp": GOOD["atp"], "livescores": CRICKET}), now=NOW
+    )  # the first key in the URL wins
+    assert doc["nfl"]["ok"] is True
+    return [g["id"] for g in doc["nfl"]["entries"]]
+
+
+DONE = game("done", "post", "2026-12-22T01:15Z")
+NEXT = game("next", "pre", "2027-01-03T18:00Z")
+
+
+def test_when_every_game_is_final_the_next_week_is_added() -> None:
+    unknown = game("tbd", "pre", "2027-01-03T18:00Z", home=competitor("home", "TBD"), away=competitor("away", "TBD"))
+    answers = {"week=18": week(2, 18, NEXT, unknown), "nfl": week(2, 17, DONE)}
+    assert nfl_ids(answers) == ["next", "done"]
+
+
+def test_the_week_after_the_regular_season_is_the_first_playoff_week() -> None:
+    assert nfl_ids({"seasontype=3&week=1": week(3, 1, NEXT), "nfl": week(2, 18, DONE)}) == ["next", "done"]
+
+
+def test_no_next_week_is_asked_for_while_games_are_still_to_come() -> None:
+    soon = game("soon", "pre", "2026-12-22T01:15Z")
+    assert nfl_ids({"week=18": week(2, 18, NEXT), "nfl": week(2, 17, DONE, soon)}) == ["soon", "done"]
+
+
+@pytest.mark.parametrize("later", [FeedError("down"), b"garbage"])
+def test_a_failed_next_week_keeps_the_finals(later: bytes | Exception) -> None:
+    assert nfl_ids({"week=18": later, "nfl": week(2, 17, DONE)}) == ["done"]
+
+
+def test_no_next_week_after_the_last_one_in_the_calendar() -> None:
+    assert nfl_ids({"seasontype": week(2, 17, NEXT), "nfl": week(3, 1, DONE)}) == ["done"]
