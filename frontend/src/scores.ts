@@ -36,6 +36,7 @@ export interface CricketMatch {
   id: string;
   line: string;
   live: boolean;
+  over?: boolean;  // the ingest knows the match has ended
   url: string | undefined;
 }
 
@@ -109,7 +110,7 @@ function cricket(v: unknown): CricketMatch | undefined {
   const o = obj(v);
   const id = str(o?.id, MAX_LINE);
   const line = str(o?.line, MAX_LINE);
-  return o && id && line ? { id, line, live: o.live === true, url: link(o.url) } : undefined;
+  return o && id && line ? { id, line, live: o.live === true, over: o.over === true, url: link(o.url) } : undefined;
 }
 
 const ORDER: Record<GameState, number> = { live: 0, pre: 1, final: 2 };
@@ -145,8 +146,18 @@ export function isFresh(generated: string, now: Date): boolean {
 }
 
 const SPORT_OF = new Map<string, Sport>([['nfl', 'nfl'], ['tennis', 'tennis'], ['cricket', 'cricket']]);  // a Map: the key comes from the URL
-const LIMITS = { all: { nfl: 6, tennis: 4, cricket: 5 }, one: { nfl: 20, tennis: 20, cricket: 20 } } as const;
+const NFL_RESULTS = 2;  // rows kept for results under All, where a week of games to come would push them all out
+const LIMITS = { all: { nfl: 6, tennis: 4, cricket: 5 }, one: { nfl: 32, tennis: 20, cricket: 20 } } as const;
 const LABELS: Record<Sport, string> = { nfl: 'NFL', tennis: 'Tennis', cricket: 'Cricket' };
+
+/** The first `limit` games, keeping room for a few results; a game in play is never dropped for one. */
+function nflRows(games: Game[], limit: number): Game[] {
+  const results = games.filter((g) => g.state === 'final');
+  const others = games.filter((g) => g.state !== 'final');
+  const live = others.filter((g) => g.state === 'live').length;
+  const kept = Math.max(0, Math.min(results.length, Math.max(limit - others.length, Math.min(NFL_RESULTS, limit - live))));
+  return [...others.slice(0, limit - kept), ...results.slice(0, kept)];
+}
 
 export interface ScoreView {
   stale: boolean;
@@ -184,7 +195,7 @@ export function liveNow(scores: Scores | undefined, now: Date): LiveCard[] {
 }
 
 /** A "Team v Team" line with no score (a number standing on its own, so "U19" does not count) and no star is a fixture that has not started. */
-export const cricketUpcoming = (c: CricketMatch): boolean => !c.live && / v /.test(c.line) && !/(^|\s)\d+(\/\d+)?(\s|$)/.test(c.line);
+export const cricketUpcoming = (c: CricketMatch): boolean => !c.live && !c.over && / v /.test(c.line) && !/(^|\s)\d+(\/\d+)?(\s|$)/.test(c.line);
 
 /** What the Sports tab shows for `sub` (every sport under All, or the chosen one); undefined when there is nothing to show
  * at all: no scores file, or a sub-topic that has no scores. */
@@ -198,7 +209,7 @@ export function scoresFor(scores: Scores | undefined, sub: string | undefined, n
   const cap = LIMITS[sub ? 'one' : 'all'];
   const shown = (sport: Sport) => !only || only === sport;
   view.down = scores.down.filter(shown).map((k) => LABELS[k]);
-  if (shown('nfl')) view.nfl = scores.nfl.slice(0, cap.nfl);
+  if (shown('nfl')) view.nfl = nflRows(scores.nfl, cap.nfl);
   if (shown('cricket')) view.cricket = scores.cricket.slice(0, cap.cricket);
   if (shown('tennis')) {
     for (const m of scores.tennis.slice(0, cap.tennis)) {

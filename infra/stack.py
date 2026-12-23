@@ -226,7 +226,9 @@ class NewsStack(Stack):
         fn.add_to_role_policy(  # last run's weather, on-this-day facts and kernel table, so each is rebuilt only when due
             iam.PolicyStatement(
                 actions=["s3:GetObject"],
-                resources=[data_bucket.arn_for_objects(f"{DATA_PREFIX}/{d}.json") for d in ("weather", "onthisday", "kernel")],
+                resources=[
+                    data_bucket.arn_for_objects(f"{DATA_PREFIX}/{d}.json") for d in ("weather", "onthisday", "kernel", "scores")
+                ],
             )
         )
         fn.add_to_role_policy(  # last run's private quotes (named from a hash of a secret: only the prefix is known)
