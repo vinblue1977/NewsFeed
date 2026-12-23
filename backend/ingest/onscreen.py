@@ -1,7 +1,7 @@
 """Which stories the app shows with a picture: only those get one fetched and stored (each new picture is an S3 PUT).
 
 A cheap, slightly generous copy of the app's own choices (frontend/src/feed.ts and App.tsx): the top story, the For you
-sections, the first page of each topic tab, Local, and the Sports, Entertainment and Browse sub-topics. A story outside
+sections, the first page of each topic tab, Local, and the Sports, Entertainment and other sub-topics. A story outside
 these is reached only by scrolling past a page or two, and is shown without a picture. A story whose picture is already
 stored keeps it wherever it shows."""
 
@@ -12,11 +12,11 @@ from typing import Any
 
 # feed.ts TAB_ONLY_TOPICS: not in For you
 TAB_ONLY = frozenset({"local", "sports", "entertainment", "science"})
-NEWS_TABS = ("us", "world", "india", "tech", "business")  # feed.ts TOPICS: the topic tabs on the home screen
+NEWS_TABS = ("us", "world", "india", "tech", "business", "science")  # feed.ts TOPICS: the topic chips on the home screen
 PAGE = 30  # App.tsx PAGE: rows of a topic tab and of Local before "Show more"; every row shows a thumbnail
 SECTION_ROWS = 6  # feed.ts PER_SECTION (3) per For you, Sports or Entertainment section, with spares for passed-over duplicates
-SUB_ROWS = 6  # the top of a sub-topic list (Browse, Sports, Entertainment), opened from a section or a tile
-RECENT = timedelta(hours=24)  # feed.ts topStory and Browse "Widely covered": stories from the last day
+SUB_ROWS = 6  # the top of a sub-topic list (Sports, Entertainment, Chicago, a followed topic), opened from a section or a tile
+RECENT = timedelta(hours=24)  # feed.ts topStory and "Just in": stories from the last day
 # For you's sections (feed.ts SECTION_TOPICS): (topic, sub-topic or None for the topic, sub-topic the section leaves out).
 SECTIONS: tuple[tuple[str, str | None, str | None], ...] = (
     ("us", None, "politics"),
@@ -103,11 +103,11 @@ def _interleave(groups: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
 
 def on_screen(items: list[dict[str, Any]], clusters: list[dict[str, Any]], now: datetime | None = None) -> list[str]:
     """The ids of the items the app shows with a picture, most important first: the leads of stories several sources cover
-    from the last day (the top story, Browse's "Widely covered"), then the leads of sections and tabs (shared out between
+    from the last day (the top story), then the leads of sections and tabs (shared out between
     them), then the rest of each tab's first page and sub-topic list, newest first. Each id once."""
     now = now or datetime.now(UTC)
     every = _stories(items, clusters, lambda i: i.get("topic") not in TAB_ONLY, lambda c: c.get("topic") not in TAB_ONLY)
-    tabs = {t: _topic(items, clusters, t) for t in (*NEWS_TABS, *sorted(TAB_ONLY))}
+    tabs = {t: _topic(items, clusters, t) for t in dict.fromkeys((*NEWS_TABS, *sorted(TAB_ONLY)))}
     # As in the app, a story counts as AI when any headline in its cluster is about AI, not only the lead's (which rotates)
     ai_clusters = {i["cluster"] for i in items if i.get("topic") == "tech" and i.get("cluster") and _is_ai(i)}
 
@@ -139,21 +139,24 @@ def on_screen(items: list[dict[str, Any]], clusters: list[dict[str, Any]], now: 
     for tab in ("sports", "entertainment"):  # a section per sub-topic
         subs = dict.fromkeys(i.get("subtopic") for i, _ in tabs[tab] if i.get("subtopic"))
         sections += [_newest(tabs[tab], lambda i, s=s: i.get("subtopic") == s, SECTION_ROWS) for s in subs]
-    linux = [s for s in tabs["tech"] if s[0].get("subtopic") == "linux"]  # Browse's Linux tile, not the Technology chip
-    # what each chip really lists: Technology is neither Linux nor AI, and the AI chip has its own first page
+    linux = [s for s in tabs["tech"] if s[0].get("subtopic") == "linux"]  # the Linux view under the Tech chip
+    # what each chip really lists: Tech is its whole topic, and the AI view has its own first page
     shown = {
         **tabs,
-        "tech": [s for s in tabs["tech"] if s[0].get("subtopic") != "linux" and not is_ai(s[0])],
         "ai": [s for s in tabs["tech"] if is_ai(s[0])],
+        # feed.ts viewStories: the Science chip has every story tagged science, not only the science feeds'
+        "science": sorted(
+            (s for s in [*every, *tabs["science"]] if _sub(s[0]) == "science"), key=lambda s: _when(s[0]), reverse=True
+        ),
     }
     tops = [
         stories[0][0] for stories in shown.values() if stories
     ]  # each tab opens with its newest story (or a widely covered one)
-    # Browse's lists: every For you story plus the Browse-only topics
+    # sub-topic lists: every For you story plus Science
     browse = [*every, *tabs["science"]]
     lists = [
         *(item for t in (*NEWS_TABS, "ai", "local") for item, _ in shown[t][:PAGE]),
-        # the Politics chip and Browse's Linux tile: a page of each
+        # the Politics and Linux views: a page of each
         *_newest(tabs["us"], lambda i: i.get("subtopic") == "politics", PAGE),
         *(item for item, _ in linux[:PAGE]),
         *(

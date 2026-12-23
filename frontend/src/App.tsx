@@ -11,9 +11,9 @@ import { teamTheme, THEME_VARS, themeVars } from './theme';
 import { followGroups, followLabel, keywordKey, MAX_FOLLOWS, parseFollow, toggleFollow, topicKey } from './follow';
 import { needAttention, sourceHealth } from './health';
 import { externalAttrs, isStandalone, linkAttrs } from './links';
-import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, discovery, FILM_ORDER, SPORTS_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, leadPicture, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, coverageHeading, timeAgo, TOPICS, topicLabel, topStory } from './feed';
+import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, chipFor, FILM_ORDER, justIn, SUB_CHIPS, SPORTS_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, leadPicture, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, coverageHeading, timeAgo, TOPICS, topicLabel, topStory, viewStories } from './feed';
 import { dayKey, loadRead, markRead } from './briefing';
-import { type CatchCard, dividerAt, dividerLabel, loadCard, loadLastVisit, MIN_GAP_MS, openCard, saveCard, saveVisit, sinceLabel, sinceWhen } from './visit';
+import { dividerAt, dividerLabel, loadCard, loadLastVisit, MIN_GAP_MS, openCard, saveCard, saveVisit, sinceLabel, sinceWhen } from './visit';
 import type { HomeView, Route, Section, Story } from './feed';
 import { activePreMarket, dayRange, earningDate, earningDay, EARNINGS_DAYS, type Earning, type Earnings, earningTime, epsLabel, etClock, formatMove, historyChange, isCurrent as marketsCurrent, isMarketNews, marketPhase, earningsToday, preMarketLabel, type PreMarket, signedPercent, stripMoves, type Markets, priceLabel, type Quote, sparkline, upcoming, watchTerms } from './markets';
 import { FAILED, pullMessage, UPDATED, usePullToRefresh } from './pull';
@@ -31,8 +31,6 @@ import { degrees, headline, hourBars, isFresh, tip, type Weather } from './weath
 /** What identifies a screen for scroll memory: its kind, plus the story, symbol or sub-topic it shows. */
 const screenKeyOf = (r: Route): string =>
   r.kind === 'discovery' || r.kind === 'sports' || r.kind === 'films' ? `${r.kind}:${r.sub ?? ''}` : r.kind === 'home' || r.kind === 'local' || r.kind === 'markets' || r.kind === 'settings' ? r.kind : `${r.kind}:${r.id}`;
-/** The Browse tab (was Discovery). Its route stays `#/discovery` and the code keeps the Discovery names so old links and bookmarks still work. */
-const BROWSE = 'Browse';
 const HOME_MARKETS_MS = 5 * 60 * 1000;  // quotes move every 5 minutes: the strip on For you looks again no sooner than that
 const STALE_RETRIES = 3;  // asks again this many times when the feed on screen is stale
 const STALE_RETRY_MS = 10_000;
@@ -278,7 +276,7 @@ function PullIndicator({ distance, spinning, status }: { distance: number; spinn
   );
 }
 
-type Tab = 'home' | 'discovery' | 'local' | 'sports' | 'films' | 'markets';
+type Tab = 'home' | 'local' | 'sports' | 'films' | 'markets';
 
 /** `current` is null on screens that are not a tab (Settings). */
 function TabBar({ hidden = false, current = 'home' }: { hidden?: boolean; current?: Tab | null }) {
@@ -291,7 +289,6 @@ function TabBar({ hidden = false, current = 'home' }: { hidden?: boolean; curren
       {link('sports', '#/sports', 'Sports')}
       {link('films', '#/films', 'Showbiz')}
       {link('markets', '#/markets', 'Markets')}
-      {link('discovery', '#/discovery', BROWSE)}
     </nav>
   );
 }
@@ -408,44 +405,38 @@ function QuoteScreen({ markets, earnings, loaded, symbol, now, canGoBack }: { ma
   );
 }
 
-/** The Browse screen (route and name kept as Discovery). Stories you would not otherwise open: the widest coverage, the newest, and the feed's sub-topics. A sub-topic opens its own list. */
-function DiscoveryScreen({ feed, loaded, failed, now, sub, shown, onMore, onOpenSub, onRetry, canGoBack, cornersCollapsed, onToggleCorners, following, onFollow, hiddenSections, sectionOrder, card }: {
-  hiddenSections: string[]; sectionOrder: string[]; card: CatchCard | undefined;
-  cornersCollapsed: boolean; onToggleCorners: () => void; following: string[]; onFollow: (key: string) => void;
-  feed: Feed | undefined; loaded: boolean; failed: boolean; now: Date; sub: string | undefined; shown: number; onMore: () => void; onOpenSub: () => void;
+/** One sub-topic's list (route "#/discovery/<sub-topic>", kept so old links work): the Chicago section and followed topics open it. */
+function SubTopicScreen({ feed, loaded, failed, now, sub, shown, onMore, onRetry, canGoBack, following, onFollow }: {
+  following: string[]; onFollow: (key: string) => void;
+  feed: Feed | undefined; loaded: boolean; failed: boolean; now: Date; sub: string; shown: number; onMore: () => void;
   onRetry: () => void; canGoBack: boolean;
 }) {
   const all = useMemo(() => (feed ? stories(feed, 'all') : []), [feed]);
   const sportsAll = useMemo(() => (feed ? stories(feed, 'sports') : []), [feed]);
-  const filmAll = useMemo(() => (feed ? stories(feed, 'entertainment') : []), [feed]);  // Browse has no film tiles now; this only sends an old bookmarked film link to the Films tab
-  const browseOnlyAll = useMemo(() => (feed ? stories(feed, 'science') : []), [feed]);  // not in For you
-  const onForYou = useMemo(() => (feed ? forYou(feed, all, now, hiddenSections, sectionOrder, card).seen : undefined), [feed, all, now, hiddenSections, sectionOrder, card]);  // Browse is "beyond your top stories": nothing For You already shows
-  const found = useMemo(() => discovery(all, now, browseOnlyAll, onForYou), [all, browseOnlyAll, now, onForYou]);
-  const inSub = useMemo(() => {
-    if (!sub) return [];
-    return [...all, ...browseOnlyAll].filter((s) => subtopicOf(s.item) === sub).sort((a, b) => b.item.published.localeCompare(a.item.published));  // newest first, as stories() does
-  }, [all, browseOnlyAll, sub]);
+  const filmAll = useMemo(() => (feed ? stories(feed, 'entertainment') : []), [feed]);
+  const scienceAll = useMemo(() => (feed ? stories(feed, 'science') : []), [feed]);  // not in For you
+  const inSub = useMemo(() => [...all, ...scienceAll].filter((s) => subtopicOf(s.item) === sub).sort((a, b) => b.item.published.localeCompare(a.item.published)), [all, scienceAll, sub]);  // newest first, as stories() does
   const lead = useMemo(() => leadOf(inSub), [inSub]);
   const rest = useMemo(() => mixSources(lead ? inSub.filter((s) => s !== lead) : inSub), [inSub, lead]);  // no long run from one publisher
   const buckets = useMemo(() => timeBuckets(rest.slice(0, shown), now), [rest, shown, now]);
-  const goBack = () => { if (canGoBack) history.back(); else location.hash = '#/discovery'; };
+  const goBack = () => { if (canGoBack) history.back(); else location.hash = '#'; };
   useEffect(() => {  // an old link to a sports sub-topic (#/discovery/cricket) now lives in the Sports tab
-    if (sub && feed && inSub.length === 0 && sportsAll.some((s) => s.item.subtopic === sub)) location.replace(subtopicRoute('sports', sub));
-    else if (sub && feed && inSub.length === 0 && filmAll.some((s) => s.item.subtopic === sub)) location.replace(subtopicRoute('entertainment', sub));
+    if (feed && inSub.length === 0 && sportsAll.some((s) => s.item.subtopic === sub)) location.replace(subtopicRoute('sports', sub));
+    else if (feed && inSub.length === 0 && filmAll.some((s) => s.item.subtopic === sub)) location.replace(subtopicRoute('entertainment', sub));
   }, [sub, feed, inSub, sportsAll, filmAll]);
   const waiting = !feed && !failed && !loaded;
   return (
     <div class="wrap">
-      {sub && <div class="back"><button type="button" class="ib" aria-label="Back" onClick={goBack}>‹</button></div>}
-      <header class="hdr"><div><div class="e">{sub ? BROWSE : 'Beyond your top stories'}</div><h1>{sub ? subtopicLabel(sub) : BROWSE}</h1></div>{!sub && <SettingsLink />}{sub && <FollowButton sub={sub} following={following} onFollow={onFollow} />}</header>
+      <div class="back"><button type="button" class="ib" aria-label="Back" onClick={goBack}>‹</button></div>
+      <header class="hdr"><div><div class="e">Topic</div><h1>{subtopicLabel(sub)}</h1></div><FollowButton sub={sub} following={following} onFollow={onFollow} /></header>
       {waiting && <p class="note">Loading…</p>}
       {failed && !feed && (
         <div class="empty"><b>Can't load the news</b><span>Check your connection.</span>
           <button type="button" class="btn" onClick={onRetry}>Try again</button></div>
       )}
       {feed && isStale(feed.generated, now) && <p class="note warn">Updated {timeAgo(feed.generated, now)}; newer stories may be missing.</p>}
-      {feed && sub && inSub.length === 0 && <div class="empty"><b>Nothing here yet</b><span>No stories in this sub-topic right now.</span></div>}
-      {sub && lead && (
+      {feed && inSub.length === 0 && <div class="empty"><b>Nothing here yet</b><span>No stories in this sub-topic right now.</span></div>}
+      {lead && (
         <StoryAnchor story={lead} class="lead">
           <Pic item={lead.item} class="pic" />
           <Source name={lead.item.source} when={timeAgo(lead.item.published, now)} />
@@ -453,48 +444,14 @@ function DiscoveryScreen({ feed, loaded, failed, now, sub, shown, onMore, onOpen
         </StoryAnchor>
       )}
       {/* the page is the topic: no label on every row (hideTopic) */}
-      {sub && buckets.map((b) => (
+      {buckets.map((b) => (
         <Fragment key={b.label}>
           <div class="grp">{b.label}</div>
           {b.items.map((s) => <StoryRow key={s.item.id} s={s} now={now} hideTopic placeholder />)}
         </Fragment>
       ))}
-      {sub && rest.length > shown && <div class="more"><button type="button" class="btn g" onClick={onMore}>Show more</button></div>}
-      {sub && inSub.length > 0 && <BottomBack onBack={goBack} />}
-      {feed && !sub && found.widely.length + found.justIn.length + found.corners.length === 0 && (
-        <div class="empty"><b>Nothing to discover yet</b><span>Check back after the next update.</span></div>
-      )}
-      {!sub && found.corners.length > 0 && (
-        <>
-          <button type="button" class="grp fold-h" aria-expanded={!cornersCollapsed} onClick={onToggleCorners}>
-            <span>Corners of the feed{cornersCollapsed ? ` (${found.corners.length})` : ''}</span>
-            <span class={'chev' + (cornersCollapsed ? '' : ' open')} aria-hidden="true">›</span>
-          </button>
-          {!cornersCollapsed && (
-            <div class="tiles">
-              {found.corners.map((c) => (
-                <a key={subtopicRoute(c.topic, c.id)} class="tile" href={subtopicRoute(c.topic, c.id)} onClick={onOpenSub}>
-                  <b>{c.label}</b>
-                  <span class="tl">{c.lead.item.title}</span>
-                  <span class="tn">{c.total} {c.total === 1 ? 'story' : 'stories'} · {timeAgo(c.lead.item.published, now)} ›</span>
-                </a>
-              ))}
-            </div>
-          )}
-        </>
-      )}
-      {!sub && found.widely.length > 0 && (
-        <>
-          <div class="grp">Widely covered</div>
-          {found.widely.map((s) => <StoryRow key={s.item.id} s={s} now={now} />)}
-        </>
-      )}
-      {!sub && found.justIn.length > 0 && (
-        <>
-          <div class="grp">Just in</div>
-          {found.justIn.map((s) => <StoryRow key={s.item.id} s={s} now={now} />)}
-        </>
-      )}
+      {rest.length > shown && <div class="more"><button type="button" class="btn g" onClick={onMore}>Show more</button></div>}
+      {inSub.length > 0 && <BottomBack onBack={goBack} />}
     </div>
   );
 }
@@ -1404,7 +1361,7 @@ export function App() {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [topic, setTopic] = useState<HomeView>('all');
   const [shown, setShown] = useState(PAGE);
-  const [subShown, setSubShown] = useState(PAGE);  // rows shown in a Browse sub-topic list
+  const [subShown, setSubShown] = useState(PAGE);  // rows shown in a sub-topic list
   const [sportsShown, setSportsShown] = useState(PAGE);
   const [filmsShown, setFilmsShown] = useState(PAGE);
   const [localShown, setLocalShown] = useState(PAGE);  // kept here so coming back from a story finds the same rows and scroll place
@@ -1516,8 +1473,8 @@ export function App() {
   useEffect(() => {  // once a day: the file changes once a day, so a new local day asks again
     void loadOnThisDay().then((f) => { if (f) setFacts(f); });
   }, [day]);
-  useEffect(() => {  // a few hundred bytes, asked for only when the Technology list is opened
-    if (topic === 'tech') void loadKernel().then((k) => { if (k) setKernel(k); });
+  useEffect(() => {  // a few hundred bytes, asked for only when the Linux list is opened
+    if (topic === 'linux') void loadKernel().then((k) => { if (k) setKernel(k); });
   }, [topic]);
   useEffect(() => {
     refresh();
@@ -1575,7 +1532,6 @@ export function App() {
   const toggleEarnings = () => change((prev) => ({ ...prev, earningsCollapsed: !prev.earningsCollapsed }));
   const toggleFollowing = (key: string) => change((prev) => ({ ...prev, following: toggleFollow(prev.following, key) }));
   const toggleKernel = () => change((prev) => ({ ...prev, kernelCollapsed: !prev.kernelCollapsed }));
-  const toggleCorners = () => change((prev) => ({ ...prev, cornersCollapsed: !prev.cornersCollapsed }));
   const toggleSchedule = () => change((prev) => ({ ...prev, scheduleCollapsed: !prev.scheduleCollapsed }));
   const toggleScores = (sport: string) => change((prev) => ({ ...prev, scoresCollapsed: toggled(prev.scoresCollapsed, sport) }));
   const update = (next: Partial<Settings>) => change((prev) => ({ ...prev, ...next }));
@@ -1588,7 +1544,7 @@ export function App() {
       for (const name of THEME_VARS) root.removeProperty(name);
     };
   }, [theme]);
-  const list = useMemo(() => (feed ? stories(feed, topic) : []), [feed, topic]);
+  const list = useMemo(() => (feed ? viewStories(feed, topic) : []), [feed, topic]);
   const today = dayKey(now);
   const [readState, setReadState] = useState(() => ({ day: today, ids: loadRead(today) }));
   const readIds = readState.day === today ? readState.ids : loadRead(today);  // a new day starts with nothing read
@@ -1635,7 +1591,9 @@ export function App() {
     const pool = [...list, ...stories(feed, 'sports'), ...stories(feed, 'entertainment'), ...stories(feed, 'science')].sort((a, b) => b.item.published.localeCompare(a.item.published));
     return followGroups(settings.following, pool, new Set(lead ? [lead.item.id] : []));
   }, [feed, list, lead, topic, settings.following]);
-  const politics = useMemo(() => (topic === 'us' && feed ? stories(feed, 'politics') : []), [feed, topic]);  // the US tab's strip: a teaser for the Politics chip
+  const latestStories = useMemo(() => (page ? justIn(list, now, page.seen) : []), [page, list, now]);
+  const chip = chipFor(topic);
+  const subChips = SUB_CHIPS[chip];
   const rest = list.filter((s) => s.item.id !== lead?.item.id);
   const dividerAtShown = since === undefined ? -1 : dividerAt(rest.slice(0, shown), since);  // flat list of a topic tab, newest first
   const hasLocal = feed?.items.some((i) => i.topic === 'local') ?? false;  // For You has neither local nor sports stories:
@@ -1709,11 +1667,10 @@ export function App() {
     return (
       <>
         <PullIndicator {...pull} />
-        <DiscoveryScreen key={route.sub ?? ''} feed={feed} loaded={load.state === 'ready'} failed={load.state === 'error'} now={now} sub={route.sub}
-          shown={subShown} onMore={() => setSubShown((n) => n + PAGE)} onOpenSub={() => setSubShown(PAGE)} following={settings.following} onFollow={toggleFollowing}
-          hiddenSections={settings.hiddenSections} sectionOrder={settings.sectionOrder} card={liveCard}
-          canGoBack={inAppNavs.current > 0} cornersCollapsed={settings.cornersCollapsed} onToggleCorners={toggleCorners} onRetry={() => { setLoad({ state: 'loading' }); refresh(); }} />
-        <TabBar current="discovery" />
+        <SubTopicScreen key={route.sub} feed={feed} loaded={load.state === 'ready'} failed={load.state === 'error'} now={now} sub={route.sub}
+          shown={subShown} onMore={() => setSubShown((n) => n + PAGE)} following={settings.following} onFollow={toggleFollowing}
+          canGoBack={inAppNavs.current > 0} onRetry={() => { setLoad({ state: 'loading' }); refresh(); }} />
+        <TabBar current={null} />
       </>
     );
   }
@@ -1818,18 +1775,28 @@ export function App() {
         <header class="hdr">
           <div>
             <div class="e">{date}</div>
-            <h1>{topic === 'all' ? 'For you' : topicLabel(topic)}</h1>
+            <h1>{chip === 'all' ? 'For you' : topicLabel(chip)}</h1>
           </div>
-          <SettingsLink />
+          <div class="hact">{(topic === 'linux' || topic === 'science') && <FollowButton sub={topic} following={settings.following} onFollow={toggleFollowing} />}<SettingsLink /></div>
         </header>
         <ChipRow label="Topics">
           {TOPICS.map((t) => (
-            <button key={t.id} type="button" class={t.id === topic ? 'on' : ''} aria-pressed={t.id === topic}
+            <button key={t.id} type="button" class={t.id === chip ? 'on' : ''} aria-pressed={t.id === chip}
               onClick={() => { setTopic(t.id); setShown(PAGE); }}>
               {t.label}
             </button>
           ))}
         </ChipRow>
+        {subChips && (
+          <div class="subchips" role="group" aria-label={`${topicLabel(chip)} views`}>
+            {subChips.map((c) => (
+              <button key={c.id} type="button" class={c.id === topic ? 'on' : ''} aria-pressed={c.id === topic}
+                onClick={() => { setTopic(c.id); setShown(PAGE); }}>
+                {c.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {load.state === 'loading' && <p class="note">Loading the latest stories…</p>}
         {load.state === 'error' && (
@@ -1845,7 +1812,7 @@ export function App() {
         {feed && list.length === 0 && feed.items.length > 0 && <div class="empty"><b>Nothing here yet</b><span>No recent stories in this topic.{hasLocal && <> Local stories are in the <a href="#/local">Local tab</a>.</>}{hasSports && <> Sports stories are in the <a href="#/sports">Sports tab</a>.</>}</span></div>}
         {feed && list.length === 0 && raw?.items.length === 0 && <div class="empty"><b>Nothing here yet</b><span>No recent stories in this topic.</span></div>}
 
-        {topic === 'tech' && kernel && kernelFresh(kernel.generated, now) && <KernelTable kernel={kernel} collapsed={settings.kernelCollapsed} onToggle={toggleKernel} />}
+        {topic === 'linux' && kernel && kernelFresh(kernel.generated, now) && <KernelTable kernel={kernel} collapsed={settings.kernelCollapsed} onToggle={toggleKernel} />}
         {topic === 'all' && weather && <WeatherStrip weather={weather} stale={weatherStale} now={now} />}
         {topic === 'all' && <MarketsStrip markets={markets} earnings={earnings} hidden={settings.hiddenTickers} now={now} />}
         {liveCard && caughtUp.length > 0 && <CatchUp stories={caughtUp} since={liveCard.since} read={readIds} onOpen={openBrief} onDismiss={() => setCard({ ...liveCard, dismissed: true })} now={now} />}
@@ -1884,7 +1851,12 @@ export function App() {
             <StoryRow s={s} now={now} />
           </Fragment>
         ))}
-        {topic === 'us' && <Strip label="US Politics" color="#c0392b" list={politics} onAll={() => { setTopic('politics'); setShown(PAGE); window.scrollTo(0, 0); }} now={now} />}
+        {topic === 'all' && latestStories.length > 0 && (
+          <>
+            <div class="grp">Just in</div>
+            {latestStories.map((s) => <StoryRow key={s.item.id} s={s} now={now} />)}
+          </>
+        )}
         {topic !== 'all' && rest.length > shown && (
           <div class="more"><button type="button" class="btn g" onClick={() => setShown((n) => n + PAGE)}>Show more</button></div>
         )}
