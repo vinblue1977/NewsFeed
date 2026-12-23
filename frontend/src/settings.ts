@@ -13,7 +13,7 @@ export interface Settings {
   watchCollapsed: boolean;  // the Markets watchlist list is folded away
   scheduleCollapsed: boolean;  // the Sports tab's My schedule card is folded away
   earningsCollapsed: boolean;  // the Markets upcoming earnings card is folded away
-  kernelCollapsed: boolean;  // the Technology list's Linux kernel table is folded to its header
+  kernelCollapsed: boolean;  // the Linux list's kernel table is folded to its header
   following: string[];  // followed sub-topics and keywords (see follow.ts); shown as the Following section under For you's top story
   teamColors: boolean;  // the Sports tab takes its accent and background from the first team in My teams
   myTeams: string[];  // teams, countries or players to follow on the Sports tab, matched by name

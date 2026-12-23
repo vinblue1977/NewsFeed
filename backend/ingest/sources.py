@@ -13,7 +13,7 @@ class Source:
     name: str
     url: str
     topic: str  # us | world | india | sports | tech | business | entertainment | science | local | chicago
-    subtopic: str | None = None  # a Browse tile: sports, tech or business ids, e.g. nfl, linux, science, bollywood
+    subtopic: str | None = None  # a sub-topic: sports, tech or business ids, e.g. nfl, linux, science, bollywood
     enabled: bool = True
     metered: bool = False
     headline_only: bool = False  # Google News `site:` feeds: title, source and link, no summary
@@ -284,7 +284,7 @@ SOURCES: tuple[Source, ...] = (
         skip_title=r"(?i)\bpickleball\b",
     ),
     _s("guardian-tennis", "The Guardian", "https://www.theguardian.com/sport/tennis/rss", "sports", "tennis"),
-    # Entertainment (Browse tiles only: bollywood, south, hollywood)
+    # Entertainment (the Showbiz tab: bollywood, south, hollywood)
     _s("bollywoodhungama", "Bollywood Hungama", "https://www.bollywoodhungama.com/rss/news.xml", "entertainment", "bollywood"),
     _s(
         "ht-bollywood",
@@ -354,7 +354,7 @@ SOURCES: tuple[Source, ...] = (
     _s("thr", "The Hollywood Reporter", "https://www.hollywoodreporter.com/feed/", "entertainment", "hollywood", metered=True),
     _s("deadline", "Deadline", "https://deadline.com/feed/", "entertainment", "hollywood"),
     _s("guardian-film", "The Guardian", "https://www.theguardian.com/film/rss", "entertainment", "hollywood"),
-    # Science (Browse tile only; listed before Technology so a story both feeds carry is filed as science)
+    # Science (the Science chip; listed before Technology so a story both feeds carry is filed as science)
     _s("nasa", "NASA", "https://www.nasa.gov/feed/", "science", "science"),
     _s("ars-science", "Ars Technica", "https://feeds.arstechnica.com/arstechnica/science", "science", "science"),
     _s("bbc-science", "BBC News", "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", "science", "science"),
@@ -387,7 +387,7 @@ SOURCES: tuple[Source, ...] = (
     _s("marktechpost", "MarkTechPost", "https://www.marktechpost.com/feed/", "tech"),
     _s("latent-space", "Latent Space", "https://www.latent.space/feed", "tech", metered=True),
     _s("interconnects", "Interconnects", "https://www.interconnects.ai/feed", "tech", metered=True),
-    # Linux: Browse's Linux tile, not the Technology chip
+    # Linux: the Linux view under the Tech chip, and part of Tech's "All"
     _s("phoronix", "Phoronix", "https://www.phoronix.com/rss.php", "tech", "linux"),
     _s("omgubuntu", "OMG! Ubuntu", "https://www.omgubuntu.co.uk/feed", "tech", "linux"),
     _s("itsfoss", "It's FOSS News", "https://news.itsfoss.com/feed/", "tech", "linux"),

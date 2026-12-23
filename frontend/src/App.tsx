@@ -11,7 +11,7 @@ import { teamTheme, THEME_VARS, themeVars } from './theme';
 import { followGroups, followLabel, keywordKey, MAX_FOLLOWS, parseFollow, toggleFollow, topicKey } from './follow';
 import { needAttention, sourceHealth } from './health';
 import { externalAttrs, isStandalone, linkAttrs } from './links';
-import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, chipFor, FILM_ORDER, justIn, SUB_CHIPS, SPORTS_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, leadPicture, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, coverageHeading, timeAgo, TOPICS, topicLabel, topStory, viewStories } from './feed';
+import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, chipFor, FILM_ORDER, justIn, SUB_CHIPS, seenStories, uniqueStories, SPORTS_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, leadPicture, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, coverageHeading, timeAgo, TOPICS, topicLabel, topStory, viewStories } from './feed';
 import { dayKey, loadRead, markRead } from './briefing';
 import { dividerAt, dividerLabel, loadCard, loadLastVisit, MIN_GAP_MS, openCard, saveCard, saveVisit, sinceLabel, sinceWhen } from './visit';
 import type { HomeView, Route, Section, Story } from './feed';
@@ -43,7 +43,7 @@ const STANDALONE = isStandalone();
 const EXTERNAL = externalAttrs(STANDALONE);
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ready'; feed: Feed };
 
-/** The Technology list's header: the kernel's current releases, three rows. Folds to its header (with the Stable version). */
+/** The Linux list's header: the kernel's current releases, three rows. Folds to its header (with the Stable version). */
 function KernelTable({ kernel, collapsed, onToggle }: { kernel: Kernel; collapsed: boolean; onToggle: () => void }) {
   return (
     <>
@@ -415,7 +415,7 @@ function SubTopicScreen({ feed, loaded, failed, now, sub, shown, onMore, onRetry
   const sportsAll = useMemo(() => (feed ? stories(feed, 'sports') : []), [feed]);
   const filmAll = useMemo(() => (feed ? stories(feed, 'entertainment') : []), [feed]);
   const scienceAll = useMemo(() => (feed ? stories(feed, 'science') : []), [feed]);  // not in For you
-  const inSub = useMemo(() => [...all, ...scienceAll].filter((s) => subtopicOf(s.item) === sub).sort((a, b) => b.item.published.localeCompare(a.item.published)), [all, scienceAll, sub]);  // newest first, as stories() does
+  const inSub = useMemo(() => uniqueStories([...all, ...scienceAll]).filter((s) => subtopicOf(s.item) === sub).sort((a, b) => b.item.published.localeCompare(a.item.published)), [all, scienceAll, sub]);  // newest first, as stories() does
   const lead = useMemo(() => leadOf(inSub), [inSub]);
   const rest = useMemo(() => mixSources(lead ? inSub.filter((s) => s !== lead) : inSub), [inSub, lead]);  // no long run from one publisher
   const buckets = useMemo(() => timeBuckets(rest.slice(0, shown), now), [rest, shown, now]);
@@ -910,13 +910,13 @@ function AlertsEditor({ watchKey }: { watchKey: string }) {
 }
 
 /** The Follow button on a sub-topic's list: it shows whether the topic is followed and flips that. */
-function FollowButton({ sub, following, onFollow }: { sub: string; following: string[]; onFollow: (key: string) => void }) {
+function FollowButton({ sub, name, following, onFollow }: { sub: string; name?: string; following: string[]; onFollow: (key: string) => void }) {
   const key = topicKey(sub);
   const on = following.includes(key);
   const full = !on && following.length >= MAX_FOLLOWS;
   return (
     <button type="button" class={'fbtn' + (on ? ' on' : '')} aria-pressed={on} disabled={full} onClick={() => onFollow(key)}>
-      {on ? '✓ Following' : '+ Follow'}
+      {(on ? '✓ Following' : '+ Follow') + (name ? ` ${name}` : '')}
     </button>
   );
 }
@@ -989,7 +989,7 @@ function SectionsEditor({ settings, update }: { settings: Settings; update: (nex
           </li>
         ))}
       </ul>
-      {settings.hiddenSections.length >= keys.length && <p class="note">All sections are hidden: For you shows only the top story and your briefing.</p>}
+      {settings.hiddenSections.length >= keys.length && <p class="note">All sections are hidden: For you shows only the top story, your briefing and Just in.</p>}
       <div class="btns"><button type="button" class="btn g" disabled={!custom} onClick={() => update({ hiddenSections: [], sectionOrder: [] })}>Reset to default</button></div>
     </>
   );
@@ -1361,7 +1361,7 @@ export function App() {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [topic, setTopic] = useState<HomeView>('all');
   const [shown, setShown] = useState(PAGE);
-  const [subShown, setSubShown] = useState(PAGE);  // rows shown in a sub-topic list
+  const [subShown, setSubShown] = useState<Record<string, number>>({});  // rows shown, per sub-topic list
   const [sportsShown, setSportsShown] = useState(PAGE);
   const [filmsShown, setFilmsShown] = useState(PAGE);
   const [localShown, setLocalShown] = useState(PAGE);  // kept here so coming back from a story finds the same rows and scroll place
@@ -1588,10 +1588,15 @@ export function App() {
   const full = useMemo(() => (feed && lead ? coverage(feed, lead) : []), [feed, lead]);
   const followed = useMemo(() => {
     if (!feed || topic !== 'all' || settings.following.length === 0) return [];
-    const pool = [...list, ...stories(feed, 'sports'), ...stories(feed, 'entertainment'), ...stories(feed, 'science')].sort((a, b) => b.item.published.localeCompare(a.item.published));
+    const pool = uniqueStories([...list, ...stories(feed, 'sports'), ...stories(feed, 'entertainment'), ...stories(feed, 'science')]).sort((a, b) => b.item.published.localeCompare(a.item.published));
     return followGroups(settings.following, pool, new Set(lead ? [lead.item.id] : []));
   }, [feed, list, lead, topic, settings.following]);
-  const latestStories = useMemo(() => (page ? justIn(list, now, page.seen) : []), [page, list, now]);
+  const latestStories = useMemo(() => {
+    if (!page) return [];
+    const taken = seenStories(feed);  // apart from page.seen, which must not change once made
+    for (const g of followed) for (const s of g.stories) taken.add(s);
+    return justIn(list, now, page.seen, taken);
+  }, [page, list, now, followed, feed]);
   const chip = chipFor(topic);
   const subChips = SUB_CHIPS[chip];
   const rest = list.filter((s) => s.item.id !== lead?.item.id);
@@ -1668,7 +1673,7 @@ export function App() {
       <>
         <PullIndicator {...pull} />
         <SubTopicScreen key={route.sub} feed={feed} loaded={load.state === 'ready'} failed={load.state === 'error'} now={now} sub={route.sub}
-          shown={subShown} onMore={() => setSubShown((n) => n + PAGE)} following={settings.following} onFollow={toggleFollowing}
+          shown={subShown[route.sub] ?? PAGE} onMore={() => setSubShown((n) => ({ ...n, [route.sub]: (n[route.sub] ?? PAGE) + PAGE }))} following={settings.following} onFollow={toggleFollowing}
           canGoBack={inAppNavs.current > 0} onRetry={() => { setLoad({ state: 'loading' }); refresh(); }} />
         <TabBar current={null} />
       </>
@@ -1777,7 +1782,7 @@ export function App() {
             <div class="e">{date}</div>
             <h1>{chip === 'all' ? 'For you' : topicLabel(chip)}</h1>
           </div>
-          <div class="hact">{(topic === 'linux' || topic === 'science') && <FollowButton sub={topic} following={settings.following} onFollow={toggleFollowing} />}<SettingsLink /></div>
+          <div class="hact">{(topic === 'linux' || topic === 'science') && <FollowButton sub={topic} name={topic === 'linux' ? 'Linux' : 'Science'} following={settings.following} onFollow={toggleFollowing} />}<SettingsLink /></div>
         </header>
         <ChipRow label="Topics">
           {TOPICS.map((t) => (

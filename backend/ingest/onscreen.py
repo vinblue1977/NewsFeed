@@ -28,7 +28,7 @@ SECTIONS: tuple[tuple[str, str | None, str | None], ...] = (
     ("business", None, None),
 )
 
-# feed.ts AI_CASED and AI_WORDS: a headline about AI (the AI chip lists these; the Technology chip and section leave them out)
+# feed.ts AI_CASED and AI_WORDS: a headline about AI (the AI view lists these; the Technology section leaves them out)
 _AI_CASED = re.compile(r"\b(?:AI|A\.I\.|LLMs?|GPT-?\d[\w.]*|xAI|AGI|Claude|Gemini|Grok|Copilot|Perplexity)\b")
 _AI_WORDS = re.compile(
     r"\b(?:artificial intelligence|machine learning|deep learning|neural net(?:work)?s?|generative|agentic|chatbots?|chatgpt"

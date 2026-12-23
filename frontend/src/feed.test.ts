@@ -382,6 +382,16 @@ describe('justIn', () => {
     const others = [1, 2, 3, 4].map((n) => mk(`o${n}`, `2026-11-15T10:0${9 - n}:00Z`, `other${n}`));
     expect(justIn([...burst, ...others], now, seenStories()).map((s) => s.item.id)).toEqual(['b1', 'b2', 'o1', 'o2', 'o3']);
   });
+  it('lists one event once, and nothing Following already shows', () => {
+    const titled = (id: string, title: string, source: string) => ({ ...mk(id, '2026-11-15T11:00:00Z', source), item: { ...mk(id, '2026-11-15T11:00:00Z', source).item, title } });
+    const a = titled('a', 'Senate passes the sample highway funding bill', 'x');
+    const b = titled('b', 'Senate passes sample highway funding bill', 'y');
+    const c = titled('c', 'Comet seen over northern lakes', 'z');
+    expect(justIn([a, b, c], now, seenStories()).map((s) => s.item.id)).toEqual(['a', 'c']);
+    const followed = seenStories();
+    followed.add(c);
+    expect(justIn([a, c], now, seenStories(), followed).map((s) => s.item.id)).toEqual(['a']);
+  });
   it('titles sub-topics', () => {
     expect([subtopicLabel('cricket'), subtopicLabel('nfl'), subtopicLabel('f1'), subtopicLabel('soccer')]).toEqual(['Cricket', 'NFL', 'F1', 'Soccer']);
   });

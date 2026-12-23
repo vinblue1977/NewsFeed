@@ -170,10 +170,19 @@ export function stories(feed: Feed, topic: HomeView): Story[] {
  * World feeds (those stay in their own chip too). */
 export function viewStories(feed: Feed, view: HomeView): Story[] {
   if (view !== 'science') return stories(feed, view);
-  const seen = new Set<string>();
-  return [...stories(feed, 'science'), ...stories(feed, 'all')]
-    .filter((s) => subtopicOf(s.item) === 'science' && !seen.has(s.cluster?.id ?? s.item.id) && !!seen.add(s.cluster?.id ?? s.item.id))
+  return uniqueStories([...stories(feed, 'science'), ...stories(feed, 'all')].filter((s) => subtopicOf(s.item) === 'science'))
     .sort((a, b) => b.item.published.localeCompare(a.item.published));
+}
+
+/** `list` without a second row for a cluster (or item) already in it: lists joined from two topics can hold both. */
+export function uniqueStories(list: Story[]): Story[] {
+  const seen = new Set<string>();
+  return list.filter((s) => {
+    const key = s.cluster?.id ?? s.item.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function collect(feed: Feed, topic: HomeView): Story[] {
@@ -634,14 +643,16 @@ export const JUST_IN = 5;
 const JUST_IN_PER_SOURCE = 2;  // so one outlet's burst cannot fill "Just in"
 
 /** For you's last block: the newest stories of the last day that are not already on the page (`onForYou`, from `forYou`),
- * at most JUST_IN_PER_SOURCE from one source. `list` is newest first. */
-export function justIn(list: Story[], now: Date, onForYou: Seen): Story[] {
+ * at most JUST_IN_PER_SOURCE from one source. `list` is newest first. `taken` holds anything else on the page (followed topics)
+ * and gathers the picks, so two outlets' copies of one event are not both listed. */
+export function justIn(list: Story[], now: Date, onForYou: Seen, taken: Seen = seenStories()): Story[] {
   const perSource = new Map<string, number>();
   const out: Story[] = [];
   for (const s of recentOnly(list, now)) {
     if (out.length >= JUST_IN) break;
     const n = perSource.get(s.item.source) ?? 0;
-    if (n >= JUST_IN_PER_SOURCE || onForYou.has(s)) continue;  // asked last: the headline comparison is the costly part
+    if (n >= JUST_IN_PER_SOURCE || onForYou.has(s) || taken.has(s)) continue;  // asked last: the headline comparison is the costly part
+    taken.add(s);
     perSource.set(s.item.source, n + 1);
     out.push(s);
   }
