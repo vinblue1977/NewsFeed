@@ -2194,6 +2194,7 @@ def test_a_removed_sources_stored_story_goes_and_a_linux_one_moves_to_its_tile()
     linux = {**_story(2), "source_id": "phoronix", "source": "Phoronix", "topic": "tech", "subtopic": "gadgets"}
     by_id = {s.id: s for s in SOURCES}
     assert not {"ars-gadgets", "engadget", "tomsguide", "slashgear"} & set(by_id)
+    general = {**_story(3), "source_id": "ars", "source": "Ars Technica", "topic": "tech", "subtopic": "gadgets"}
     items: list[dict[str, Any]] = []
-    carry_over(items, {"phoronix": {"ok": True}}, [old, linux], now=NOW, sources=SOURCES)
-    assert [(i["source_id"], i["subtopic"]) for i in items] == [("phoronix", "linux")]
+    carry_over(items, {"phoronix": {"ok": True}, "ars": {"ok": True}}, [old, linux, general], now=NOW, sources=SOURCES)
+    assert sorted((i["source_id"], i.get("subtopic")) for i in items) == [("ars", None), ("phoronix", "linux")]

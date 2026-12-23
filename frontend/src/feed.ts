@@ -516,7 +516,7 @@ export function parseRoute(hash: string): Route {
   if (hash === '#/local') return { kind: 'local' };
   if (hash === '#/discovery') return { kind: 'discovery' };
   const d = /^#\/discovery\/([a-z0-9-]{1,30})$/.exec(hash);
-  if (d?.[1]) return { kind: 'discovery', sub: d[1] };
+  if (d?.[1]) return d[1] === 'gadgets' ? { kind: 'discovery' } : { kind: 'discovery', sub: d[1] };  // the Gadgets tile is gone: an old link opens Browse
   if (hash === '#/sports') return { kind: 'sports' };
   const sp = /^#\/sports\/([a-z0-9-]{1,30})$/.exec(hash);
   if (sp?.[1]) return { kind: 'sports', sub: sp[1] };

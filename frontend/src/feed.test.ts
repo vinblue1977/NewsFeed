@@ -607,6 +607,9 @@ describe('World News corner', () => {
 
 describe('the fixed corners', () => {
   const now = new Date('2026-11-16T12:00:00Z');
+  it('send an old Gadgets link to Browse', () => {
+    expect(parseRoute('#/discovery/gadgets')).toEqual({ kind: 'discovery' });
+  });
   const sub = (id: string, topic: 'world' | 'tech' | 'science' | 'health' | 'opinion' | 'us' | 'sports' | 'business', subtopic: string | undefined, published: string) =>
     ({ item: { id, title: id, url: 'https://x.test', summary: '', published, source: 's', topic, ...(subtopic ? { subtopic } : {}) }, cluster: undefined, sources: 1 });
   it('are Linux then Science and Space, whatever was published last', () => {
