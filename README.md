@@ -7,8 +7,8 @@ Status: scaffold plus deploy foundation (hello-world page, stub ingest handler, 
 ## Development
 
 ```sh
-make install   # Python (uv if installed) + Node tools
-make check     # everything CI runs: privacy, lint, tests, frontend, audit, synth
+make install   # Python (uv if installed) + Node tools + WebKit; needed once before make check
+make check     # everything CI runs: privacy, lint, tests, frontend, smoke, audit, synth
 ```
 
 **Private names.** The repo is public, so the privacy guard can also block names that must never appear in it (town, village, school, people). The list itself stays out of the repo. Write one name per line in `.git/info/private-names` (`git rev-parse --git-common-dir` finds the folder from a worktree) for local runs, and put the same lines in an Actions secret `PRIVATE_NAMES` for CI. Matching ignores case and takes whole words (the words of a name may also be joined, or separated by `.`, `_`, `-`, `+` or `%20`), in files, file names, commits (messages and added lines), the branch name and, in CI, the PR title and body. Only the place is printed, never the name. Without a list the name check says it was skipped.

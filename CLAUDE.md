@@ -12,7 +12,7 @@ Personal, iPhone-first news PWA: Preact + Vite + TypeScript frontend, Python ing
 
 ## Commands
 
-- `make install` sets up `.venv` and node tools. `make check` is everything CI runs (privacy, lint, test, frontend, audit, synth). Run it before pushing.
+- `make install` sets up `.venv`, node tools and the WebKit build `make smoke` needs (run it once, and again when Playwright is upgraded). `make check` is everything CI runs (privacy, lint, test, frontend, smoke, audit, synth). Run it before pushing.
 
 ## Pull requests
 

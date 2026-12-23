@@ -21,21 +21,14 @@ const test = base.extend<{ guard: undefined }>({
 });
 
 const MIN_TAP = 44;
-/** Controls allowed to be smaller than 44px, as CSS selectors. Each entry needs a reason. Keep this list short. */
-const TAP_EXCEPTIONS: string[] = [
-  // For you's "Manage" link is 41px high, not 44: the first followed topic's "See all" hit area, just below, covers its
-  // bottom 3px. A known defect in styles.css; remove this entry when it is fixed.
-  '.row-between a.manage',
-];
-
 /** The controls whose real hit area is under 44px wide or high. It asks the browser what a finger would hit
  * (elementFromPoint), walking out from the control's centre, so ::after hit areas count and overlapping neighbours do not.
  * A checkbox or field inside a <label> is measured as the whole label, which is what takes the tap. */
 function smallTargets(page: Page): Promise<string[]> {
-  return page.evaluate(({ min, exceptions }) => {
+  return page.evaluate((min) => {
     const found: string[] = [];
     for (const el of document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary')) {
-      if (!el.checkVisibility({ visibilityProperty: true }) || exceptions.some((s) => el.matches(s))) continue;
+      if (!el.checkVisibility({ visibilityProperty: true })) continue;
       const target = el.closest('label') ?? el;
       target.scrollIntoView({ block: 'center', inline: 'center' });
       const box = target.getClientRects()[0];  // the first line of a link that wraps
@@ -56,7 +49,7 @@ function smallTargets(page: Page): Promise<string[]> {
     }
     window.scrollTo(0, 0);
     return found;
-  }, { min: MIN_TAP, exceptions: TAP_EXCEPTIONS });
+  }, MIN_TAP);
 }
 
 /** The checks every screen gets: it fits the phone's width and its controls can be tapped. */
@@ -111,7 +104,7 @@ test('the tab bar reaches every tab', async ({ page }) => {
 test('each For you chip renders', async ({ page }) => {
   await page.goto('/');
   const chips = page.getByRole('navigation', { name: 'Topics' });
-  for (const [chip, text] of [['US', 'invented lighthouse'], ['Politics', 'mock forum'], ['World', 'ferry service'], ['India', 'monsoon museum'], ['Technology', 'Linux kernel'], ['AI', 'imaginary postcards'], ['Business', 'sample retailer']] as const) {
+  for (const [chip, text] of [['US', 'invented lighthouse'], ['Politics', 'mock forum'], ['World', 'ferry service'], ['India', 'monsoon museum'], ['Technology', 'pocket gadget'], ['AI', 'imaginary postcards'], ['Business', 'sample retailer']] as const) {
     await chips.getByRole('button', { name: chip, exact: true }).click();
     await expect(page.getByText(text).first()).toBeVisible();
     await checkScreen(page, chip);
@@ -127,17 +120,18 @@ async function expectInRow(row: Locator, chip: Locator) {
   expect(inner.x + inner.width, 'chip cut off on the right').toBeLessThanOrEqual(outer.x + outer.width + 0.5);
 }
 
-// The last chip of the For you row starts off screen, so this fails if the row is not scrolled back to it.
-for (const [from, chipName, path, rowName] of [
-  ['For you', 'Business', '/', 'Topics'],
-  ['Sports', 'Tennis', '/#/sports', 'Sports'],
-  ['Showbiz', 'Hollywood', '/#/films', 'Showbiz'],
+// The last chip of each row starts off screen, so these fail if the row is not scrolled to it again. Showbiz's chips all fit an
+// iPhone 14, so it runs at the narrowest iPhone width. Sports has no case: its three sports fit even there.
+for (const [from, chipName, path, rowName, width] of [
+  ['For you', 'Business', '/', 'Topics', 390],
+  ['Showbiz', 'Hollywood', '/#/films', 'Showbiz', 320],
 ] as const) {
   test(`the ${chipName} chip is still in view after leaving ${from} and returning`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 664 });
     await page.goto(path);
     const row = page.getByRole('navigation', { name: rowName });
     const chip = row.getByRole('button', { name: chipName, exact: true });
-    if (rowName === 'Topics') expect(await row.evaluate((r) => r.scrollWidth > r.clientWidth), 'the row should overflow').toBe(true);
+    expect(await row.evaluate((r) => r.scrollWidth > r.clientWidth), 'the row should overflow').toBe(true);
     await chip.click();
     await expectInRow(row, chip);
     await tab(page, 'Local').click();
