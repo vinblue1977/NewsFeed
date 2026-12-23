@@ -146,15 +146,15 @@ export function isAi(item: Item): boolean {
 /** One story per cluster, newest first. The cluster's lead item stands for it; if the lead is missing, the newest member in
  * this topic does. A news tab (not `all`, not local or sports) lists only the clusters that belong to its topic, so a story is
  * in one tab only. Unclustered items stand alone. The US topic is split in two: `us` leaves out the stories tagged politics, which
- * `politics` returns, so no story is in both chips. `tech` leaves out the gadget-tagged ones (Browse's Gadgets tile) and the AI ones (the AI chip), which `ai` lists, gadget-tagged or not.
+ * `politics` returns, so no story is in both chips. `tech` leaves out the Linux ones (Browse's Linux tile) and the AI ones (the AI chip), which `ai` lists, Linux ones or not.
  * `all` is every topic except the tab-only ones (local, sports, entertainment, science, health, opinion), which only their own topic returns. */
 export function stories(feed: Feed, topic: HomeView): Story[] {
   // US and Politics split the US topic between them, so a story is in one chip only (For you's US and US Politics sections do the same)
   if (topic === 'politics') return collect(feed, 'us').filter((s) => s.item.subtopic === 'politics');
   if (topic === 'us') return collect(feed, 'us').filter((s) => s.item.subtopic !== 'politics');
-  // Technology, AI and Gadgets split the tech topic: Technology is neither (AI stories are in the AI chip, gadget news in Browse's Gadgets tile)
-  if (topic === 'tech') return collect(feed, 'tech').filter((s) => s.item.subtopic !== 'gadgets' && !s.ai);
-  if (topic === 'ai') return collect(feed, 'tech').filter((s) => s.ai);  // every AI story, gadget-tagged ones too
+  // Technology, AI and Linux split the tech topic: Technology is neither (AI stories are in the AI chip, Linux news in Browse's Linux tile)
+  if (topic === 'tech') return collect(feed, 'tech').filter((s) => s.item.subtopic !== 'linux' && !s.ai);
+  if (topic === 'ai') return collect(feed, 'tech').filter((s) => s.ai);  // every AI story, Linux ones too
   return collect(feed, topic);
 }
 
@@ -418,7 +418,7 @@ export const SECTION_TOPICS: SectionDef[] = [
   { key: 'chicago', topic: 'chicago', color: '#1f8a70', route: '#/discovery/chicago' },
   { key: 'world', topic: 'world', color: '#3fb6a8' },
   { key: 'india', topic: 'india', color: '#e0a53f' },
-  { key: 'tech', topic: 'tech', color: '#8a6fe0', except: 'gadgets', exceptAi: true },  // gadget news is in Browse's Gadgets tile and AI news in the AI chip, not here
+  { key: 'tech', topic: 'tech', color: '#8a6fe0', except: 'linux', exceptAi: true },  // Linux news is in Browse's Linux tile and AI news in the AI chip, not here
   { key: 'business', topic: 'business', color: '#c97aa8' },
 ];
 export const PER_SECTION = 3;  // the lead plus two more
@@ -516,7 +516,7 @@ export function parseRoute(hash: string): Route {
   if (hash === '#/local') return { kind: 'local' };
   if (hash === '#/discovery') return { kind: 'discovery' };
   const d = /^#\/discovery\/([a-z0-9-]{1,30})$/.exec(hash);
-  if (d?.[1]) return { kind: 'discovery', sub: d[1] };
+  if (d?.[1]) return d[1] === 'gadgets' ? { kind: 'discovery' } : { kind: 'discovery', sub: d[1] };  // the Gadgets tile is gone: an old link opens Browse
   if (hash === '#/sports') return { kind: 'sports' };
   const sp = /^#\/sports\/([a-z0-9-]{1,30})$/.exec(hash);
   if (sp?.[1]) return { kind: 'sports', sub: sp[1] };
@@ -540,7 +540,7 @@ export function parseRoute(hash: string): Route {
   return m[1] === 'story' ? { kind: 'story', id: m[2] } : { kind: 'read', id: m[2] };
 }
 
-const SUBTOPIC_LABELS: Record<string, string> = { nfl: 'NFL', world: 'World News', gadgets: 'Gadgets', science: 'Science and Space', health: 'Health', opinion: 'Opinion', bollywood: 'Bollywood', south: 'South Cinema', hollywood: 'Hollywood', politics: 'US Politics', chicago: 'Chicago' };
+const SUBTOPIC_LABELS: Record<string, string> = { nfl: 'NFL', world: 'World News', linux: 'Linux', science: 'Science and Space', health: 'Health', opinion: 'Opinion', bollywood: 'Bollywood', south: 'South Cinema', hollywood: 'Hollywood', politics: 'US Politics', chicago: 'Chicago' };
 
 /** A sub-topic id ("cricket") as a title ("Cricket"). */
 export function subtopicLabel(id: string): string {
@@ -562,9 +562,9 @@ export interface Corner {
 }
 
 export const DISCOVERY_PER_SECTION = 5;
-/** The Browse "Corners of the feed", in this order: Gadgets, Science and Space. Fixed, not the most recently active:
+/** The Browse "Corners of the feed", in this order: Linux, Science and Space. Fixed, not the most recently active:
  * the other topics have a tab, a chip (Politics, Technology), a For You section or a strip of their own. A tile with no stories is left out. */
-export const CORNER_ROUTES = ['#/discovery/gadgets', '#/discovery/science'] as const;
+export const CORNER_ROUTES = ['#/discovery/linux', '#/discovery/science'] as const;
 
 const JUST_IN_PER_SOURCE = 2;  // so one outlet's burst cannot fill "Just in"
 
@@ -703,9 +703,9 @@ export function storyPage(feed: Feed, clusterId: string, relatedLimit = 3): Stor
 }
 
 /** Which chip a story is listed in, so a story's related stories come from its own chip first: a politics story gets politics stories, a
- * US news story gets the rest of US; a Technology story is in Technology, AI or Gadgets (a gadget-tagged AI story is in AI). */
+ * US news story gets the rest of US; a Technology story is in Technology, AI or Linux (a Linux AI story is in AI). */
 function chipOf(s: Story): string {
   if (s.item.topic === 'us') return s.item.subtopic === 'politics' ? 'politics' : 'us';
-  if (s.item.topic === 'tech') return s.ai ? 'ai' : s.item.subtopic === 'gadgets' ? 'gadgets' : 'tech';
+  if (s.item.topic === 'tech') return s.ai ? 'ai' : s.item.subtopic === 'linux' ? 'linux' : 'tech';
   return s.item.topic;
 }

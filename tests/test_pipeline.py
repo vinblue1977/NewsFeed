@@ -848,7 +848,7 @@ def test_full_run_writes_the_quotes_to_the_private_file_only(monkeypatch: pytest
     s3 = WatchS3(["AAA"])
     asked = _watch_setup(monkeypatch, s3, CLOSED)  # closed, but there is no quotes file yet: it is written
     monkeypatch.setattr(handler_module, "build_weather", lambda lat, lon: {"generated": "w"})
-    monkeypatch.setattr(handler_module, "build_scores", lambda: {"generated": "s"})
+    monkeypatch.setattr(handler_module, "build_scores", lambda **_: {"generated": "s"})
     result = handler_module.handler({}, object())
     assert (result["weather"], result["markets"], result["scores"]) == ("ok", "ok", "ok")
     assert asked == [["AAA"]]
@@ -870,6 +870,16 @@ def test_full_run_writes_the_quotes_to_the_private_file_only(monkeypatch: pytest
     }
     assert result["earnings"] == "ok"
     assert written[f"data/{earnings_name(KEY)}.json"] == {"generated": "e", "symbols": ["AAA"], "items": []}
+
+
+def test_the_last_scores_file_is_optional(monkeypatch: pytest.MonkeyPatch) -> None:
+    def denied(s3: Any, name: str) -> Any:
+        raise ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
+
+    monkeypatch.setattr(handler_module, "read_doc", lambda s3, name: {"cricketOver": ["1"], "name": name})
+    assert handler_module.saved_scores(None) == {"cricketOver": ["1"], "name": "scores"}
+    monkeypatch.setattr(handler_module, "read_doc", denied)
+    assert handler_module.saved_scores(None) is None
 
 
 @pytest.mark.parametrize("key", [None, KEY])
@@ -964,7 +974,7 @@ def test_one_failing_side_document_does_not_affect_the_others(monkeypatch: pytes
     s3 = FakeS3()
     _weather_handler_setup(monkeypatch, s3)
     monkeypatch.setattr(handler_module, "build_weather", lambda lat, lon: {"generated": "w"})
-    monkeypatch.setattr(handler_module, "build_scores", lambda: {"generated": "s"})  # markets stays down
+    monkeypatch.setattr(handler_module, "build_scores", lambda **_: {"generated": "s"})  # markets stays down
     result = handler_module.handler({}, object())
     assert (result["weather"], result["markets"], result["scores"]) == ("ok", "skipped", "ok")
     assert sorted(p["Key"] for p in s3.puts) == ["data/articles.json", "data/feed.json", "data/scores.json", "data/weather.json"]
@@ -974,7 +984,7 @@ def test_scores_and_the_watchlist_are_written_even_when_the_feed_run_is_rejected
     s3 = WatchS3(["AAA"])
     _watch_setup(monkeypatch, s3, OPEN)
     monkeypatch.setattr(handler_module, "SOURCES", (src("bad", "missing"),))
-    monkeypatch.setattr(handler_module, "build_scores", lambda: {"generated": "s"})
+    monkeypatch.setattr(handler_module, "build_scores", lambda **_: {"generated": "s"})
     with pytest.raises(RuntimeError, match="keeping the previous feed"):
         handler_module.handler({}, object())
     assert sorted(p["Key"] for p in s3.puts) == sorted(
@@ -2147,29 +2157,6 @@ def test_the_weather_search_drops_watch_video_pages_but_keeps_storm_stories() ->
     assert status["us-weather"]["filtered"] == 2
 
 
-def test_tom_s_guide_shopping_posts_are_dropped_and_its_news_stays() -> None:
-    dropped = (
-        "Huge Roku TV sale at Best Buy: score these smart 4K TVs from $99",
-        "5 Kindle deals that are guaranteed to arrive before Christmas",
-        "Superloop's NBN Super Speed Sale just got extended - save up to AU$180",
-        "iPad Air hits an all-time low price: 25% off at Amazon, SALE ends tonight",
-        "Use this coupon code for the new iPhone case",
-    )
-    kept = (
-        "15 last-minute tech gifts that won't look like you panicked",
-        "Siri AI just got usage limits with iOS 27.3",
-        "Apple and Google strike AI deal for Siri",
-        "Intel chip sale to the US government",
-        "Samsung Galaxy S27 sale of record-breaking phones",
-        "Why a good night's sleep beats any mattress discount code",
-    )
-    docs = rss(
-        *((t, f"https://x.example/{n}", "", f"Fri, 13 Nov 2026 {11 - n:02d}:00:00 GMT") for n, t in enumerate((*dropped, *kept)))
-    )
-    items, _ = collect([_real("tomsguide")], now=NOW, fetcher=lambda url: docs)
-    assert sorted(i["title"] for i in items) == sorted(kept)
-
-
 @pytest.mark.parametrize(
     ("title", "news_only", "kept"),
     [
@@ -2209,3 +2196,15 @@ def test_an_alert_notice_with_a_summary_keeps_its_bare_title() -> None:
 
     assert screen(item, source, _rules())[0] is None
     assert screen({**item, "summary": ""}, source, _rules())[0] is not None
+
+
+def test_a_removed_sources_stored_story_goes_and_a_linux_one_moves_to_its_tile() -> None:
+    """The Gadgets sources are gone (their stored stories must not linger), and a stored Linux story gets the new tile tag."""
+    old = {**_story(1), "source_id": "engadget", "source": "Engadget", "topic": "tech", "subtopic": "gadgets"}
+    linux = {**_story(2), "source_id": "phoronix", "source": "Phoronix", "topic": "tech", "subtopic": "gadgets"}
+    by_id = {s.id: s for s in SOURCES}
+    assert not {"ars-gadgets", "engadget", "tomsguide", "slashgear"} & set(by_id)
+    general = {**_story(3), "source_id": "ars", "source": "Ars Technica", "topic": "tech", "subtopic": "gadgets"}
+    items: list[dict[str, Any]] = []
+    carry_over(items, {"phoronix": {"ok": True}, "ars": {"ok": True}}, [old, linux, general], now=NOW, sources=SOURCES)
+    assert sorted((i["source_id"], i.get("subtopic")) for i in items) == [("ars", None), ("phoronix", "linux")]

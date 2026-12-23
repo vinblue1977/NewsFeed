@@ -13,7 +13,7 @@ class Source:
     name: str
     url: str
     topic: str  # us | world | india | sports | tech | business | entertainment | science | health | opinion | local | chicago
-    subtopic: str | None = None  # a Browse tile: sports, tech or business ids, e.g. nfl, gadgets, science, opinion, bollywood
+    subtopic: str | None = None  # a Browse tile: sports, tech or business ids, e.g. nfl, linux, science, opinion, bollywood
     enabled: bool = True
     metered: bool = False
     headline_only: bool = False  # Google News `site:` feeds: title, source and link, no summary
@@ -80,7 +80,7 @@ NOT_POLITICS_RE = (
 
 
 # Sports and entertainment stories a general US, business or technology feed carries (a World Cup draw in NPR's top stories, a
-# TV season recap in a gadget feed). They have no other home (the Sports tab is NFL, cricket and tennis only), so they are
+# TV season recap in a technology feed). They have no other home (the Sports tab is NFL, cricket and tennis only), so they are
 # dropped, unless the headline has a business, legal, political, crime or streaming-rights angle ("MLB lockout", "Netflix wins
 # World Cup rights", "UFC fighters charged"): that is news about the sport, not the sport.
 # NFL words are left out on purpose: the Sports tab covers the NFL, so an NFL story is not one without a home.
@@ -166,14 +166,6 @@ STORM_RE = r"\b(?:polar vortex|blizzards?|winter storms?|ice storms?|tornado(?:e
 # Fox Weather's video pages ("Watch ... - Fox Weather Live", "Watch: ...") are not stories; the storm search finds them. A weather
 # alert that starts with the verb ("Watch out: ice storm tonight", "Watch for tornadoes") is a story and stays.
 WATCH_TITLE = r"^Watch\b(?!\s+(?:out|for)\b)"
-# Tom's Guide shopping posts ("5 Kindle deals", "Roku TV sale at Best Buy", "save up to AU$180"): never news. Plural "deals",
-# "on sale", "save up to", "% off" and coupons are shopping. "sale", "discount" and "price drop" count only with a price or
-# retailer in the title, so "Apple and Google strike AI deal" and "Intel chip sale to the US government" stay. Case-insensitive.
-DEAL_TITLE = (
-    r"(?i)\bdeals\b|\bon sale\b|\bsave up to\b|\b\d+% off\b|\bcoupons?\b"
-    r"|^(?=.*\b(?:sale|discount|price drop)s?\b)"
-    r"(?=.*(?:[$£€]|\bsave\b|\bbest buy\b|\bamazon\b|\bwalmart\b|\bcostco\b|\btarget\b))"
-)
 
 
 def _s(
@@ -390,13 +382,9 @@ SOURCES: tuple[Source, ...] = (
         "opinion",
     ),
     # Technology
-    _s("ars-gadgets", "Ars Technica", "https://feeds.arstechnica.com/arstechnica/gadgets", "tech", "gadgets"),
     _s("ars", "Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", "tech"),
     _s("verge", "The Verge", "https://www.theverge.com/rss/index.xml", "tech"),
     _s("techcrunch", "TechCrunch", "https://techcrunch.com/feed/", "tech"),
-    _s("engadget", "Engadget", "https://www.engadget.com/rss.xml", "tech", "gadgets"),
-    _s("tomsguide", "Tom's Guide", "https://www.tomsguide.com/feeds.xml", "tech", "gadgets", skip_title=DEAL_TITLE),
-    _s("slashgear", "SlashGear", "https://www.slashgear.com/feed/", "tech", "gadgets"),
     _s("gizmodo", "Gizmodo", "https://gizmodo.com/feed", "tech"),
     _s("9to5mac", "9to5Mac", "https://9to5mac.com/feed/", "tech"),
     _s("tomshw", "Tom's Hardware", "https://www.tomshardware.com/feeds.xml", "tech"),
@@ -420,10 +408,10 @@ SOURCES: tuple[Source, ...] = (
     _s("marktechpost", "MarkTechPost", "https://www.marktechpost.com/feed/", "tech"),
     _s("latent-space", "Latent Space", "https://www.latent.space/feed", "tech", metered=True),
     _s("interconnects", "Interconnects", "https://www.interconnects.ai/feed", "tech", metered=True),
-    # Linux, in the Technology tile too
-    _s("phoronix", "Phoronix", "https://www.phoronix.com/rss.php", "tech", "gadgets"),
-    _s("omgubuntu", "OMG! Ubuntu", "https://www.omgubuntu.co.uk/feed", "tech", "gadgets"),
-    _s("itsfoss", "It's FOSS News", "https://news.itsfoss.com/feed/", "tech", "gadgets"),
+    # Linux: Browse's Linux tile, not the Technology chip
+    _s("phoronix", "Phoronix", "https://www.phoronix.com/rss.php", "tech", "linux"),
+    _s("omgubuntu", "OMG! Ubuntu", "https://www.omgubuntu.co.uk/feed", "tech", "linux"),
+    _s("itsfoss", "It's FOSS News", "https://news.itsfoss.com/feed/", "tech", "linux"),
     # Business
     _s("marketwatch", "MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_topstories", "business"),
     _s("cnbc-finance", "CNBC", "https://www.cnbc.com/id/10000664/device/rss/rss.html", "business", "markets"),
