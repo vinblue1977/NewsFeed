@@ -4,10 +4,14 @@
 set -euo pipefail
 
 status=0
+names_check="$(dirname "$0")/check_private_names.py"
+# What the checks below print goes to public CI logs, so a line that holds a private name is withheld.
+show() { python3 "$names_check" --mask <<<"$1"; }
 
 # Emails, except no-reply and example addresses.
-if git grep --untracked --exclude-standard -nIE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' -- ':!*package-lock.json' \
-  | grep -vE '@(users\.)?noreply\.(github|anthropic)\.com|noreply@|@example\.(com|org)'; then
+if found="$(git -c core.quotePath=false grep --untracked --exclude-standard -nIE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' -- ':!*package-lock.json' \
+  | grep -vE '@(users\.)?noreply\.(github|anthropic)\.com|noreply@|@example\.(com|org)')"; then
+  show "$found"
   echo "::error::Found email addresses above. Personal emails stay out of the repo."
   status=1
 fi
@@ -26,29 +30,17 @@ if [ "$bad" != 0 ]; then
 fi
 
 # AWS account IDs, except the docs example used in tests.
-if git grep --untracked --exclude-standard -nowE '[0-9]{12}' -- ':!*package-lock.json' | grep -vE ':123456789012$'; then
+if found="$(git -c core.quotePath=false grep --untracked --exclude-standard -nowE '[0-9]{12}' -- ':!*package-lock.json' | grep -vE ':123456789012$')"; then
+  show "$found"
   echo "::error::Found 12-digit numbers above that look like AWS account IDs. The deploy reads the account from AWS."
   status=1
 fi
 
-# Names from the PII_DENYLIST secret (comma-separated, never printed).
-if [ -z "${PII_DENYLIST:-}" ] && [ -n "${CI:-}" ]; then
-  echo "::warning::PII_DENYLIST is not set, so the name check was skipped (expected on fork PRs)."
-fi
-if [ -n "${PII_DENYLIST:-}" ]; then
-  IFS=',' read -r -a words <<<"$PII_DENYLIST"
-  history="$(git log --format='%an %ae %cn %ce %B' ${PRIVACY_LOG_RANGE:+"$PRIVACY_LOG_RANGE"})" || { echo "::error::git log failed: history not scanned."; exit 1; }  # read once: grep -q on a pipe can SIGPIPE git under pipefail
-  for word in "${words[@]}"; do
-    word="$(echo "$word" | xargs)"
-    [ -z "$word" ] && continue
-    if git grep --untracked --exclude-standard -qiwF -- "$word" -- ':!*package-lock.json' || grep -qiwF -- "$word" <<<"$history"; then
-      echo "::error::A word from PII_DENYLIST appears in tracked files or commit history (not printed, to keep it private)."
-      status=1
-    fi
-  done
-fi
+# Private names (see check_private_names.py for where the list comes from). Skipped, and says so, without a list.
+python3 "$names_check" || status=1
 
-if git ls-files | grep -v '^tests/fixtures/' | grep -iE '\.(xlsx|xls|csv)$'; then
+if found="$(git -c core.quotePath=false ls-files | grep -v '^tests/fixtures/' | grep -iE '\.(xlsx|xls|csv)$')"; then
+  show "$found"
   echo "::error::Data files are tracked above. Exports and dumps must stay out of the repo."
   status=1
 fi

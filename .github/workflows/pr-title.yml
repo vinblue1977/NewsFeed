@@ -3,6 +3,8 @@ name: PR title
 # PRs are squash-merged with the PR title as the commit title (the repo allows squash merges only),
 # so checking the title keeps main in Conventional Commits form:
 # https://www.conventionalcommits.org/en/v1.0.0/
+# The same required job runs the private-name check, so an edited title or body and a docs-only PR (which skips CI's
+# checks) are covered too.
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
@@ -17,8 +19,22 @@ concurrency:
 jobs:
   conventional-title:
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # the name check reads the PR's commits
+          persist-credentials: false
+      # First, because the title check below prints the title. The script reads title, body and branch from the event
+      # file, so they are neither put into this command nor echoed in the log.
+      - name: No private names in the PR's title, body, branch, commits or files
+        run: python3 scripts/check_private_names.py --pr
+        env:
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+          PII_DENYLIST: ${{ secrets.PII_DENYLIST }}
+          PRIVACY_LOG_RANGE: ${{ format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) }}
       - name: "Check the title is 'type(scope)!: description'"
         env:
           TITLE: ${{ github.event.pull_request.title }}  # via env, never interpolated into the script
