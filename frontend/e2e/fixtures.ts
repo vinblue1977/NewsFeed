@@ -42,9 +42,20 @@ const items = [
   item('sci1', 'science', 'Telescope club spots a pretend comet', { subtopic: 'science' }),
 ];
 
+// More stories two outlets cover: "Catch me up" shows nothing with fewer than three besides the top story.
+const PAIRS = [
+  ['c2', 'world', 'Harbor cranes resume work at a fictional port', 'Fictional port unions accept the crane schedule'],
+  ['c3', 'business', 'Imaginary bakery chain plans new ovens', 'Ovens order lifts the imaginary bakery chain'],
+  ['c4', 'india', 'Invented rail line tests quieter coaches', 'Quieter coaches roll along the invented rail line'],
+] as const;
+for (const [id, topic, first, second] of PAIRS) {
+  items.push(item(`${id}a`, topic, first, { cluster: id, source: SOURCES[0] }), item(`${id}b`, topic, second, { cluster: id, source: SOURCES[1] }));
+}
+
 const feed = {
   generated: ago(0.1), items,
-  clusters: [{ id: 'c1', title: 'A sample bridge funding bill moves ahead', topic: 'us', lead: 'c1a', published: ago(0.5), sources: 3, items: ['c1a', 'c1b', 'c1c'] }],
+  clusters: [{ id: 'c1', title: 'A sample bridge funding bill moves ahead', topic: 'us', lead: 'c1a', published: ago(0.5), sources: 3, items: ['c1a', 'c1b', 'c1c'] },
+    ...PAIRS.map(([id, topic, title]) => ({ id, title, topic, lead: `${id}a`, published: ago(2), sources: 2, items: [`${id}a`, `${id}b`] }))],
   sources: { wire: { name: 'Example Wire', ok: true, items: 9 }, gazette: { name: 'Sample Gazette', ok: false, items: 0, error: 'timeout' } },
 };
 

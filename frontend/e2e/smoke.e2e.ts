@@ -111,6 +111,16 @@ test('each For you chip renders', async ({ page }) => {
   }
 });
 
+test('the catch-up card renders, can be tapped and can be dismissed', async ({ page }) => {
+  await page.addInitScript((at) => localStorage.setItem('news.lastVisit', String(at)), NOW.getTime() - 48 * 3600_000);  // before every fixture story
+  await page.goto('/');
+  const card = page.getByRole('region', { name: 'Catch me up' });
+  await expect(card.getByRole('link').first()).toBeVisible();
+  await checkScreen(page, 'For you with the catch-up card');  // probes the dismiss button with the rest
+  await card.getByRole('button', { name: 'Dismiss catch me up' }).click();
+  await expect(card).toBeHidden();
+});
+
 /** The chip is fully inside its row, not just somewhere in the DOM. */
 async function expectInRow(row: Locator, chip: Locator) {
   await expect(chip).toHaveAttribute('aria-pressed', 'true');
