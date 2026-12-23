@@ -1782,7 +1782,7 @@ export function App() {
             <div class="e">{date}</div>
             <h1>{chip === 'all' ? 'For you' : topicLabel(chip)}</h1>
           </div>
-          <div class="hact">{(topic === 'linux' || topic === 'science') && <FollowButton sub={topic} name={topic === 'linux' ? 'Linux' : 'Science'} following={settings.following} onFollow={toggleFollowing} />}<SettingsLink /></div>
+          <SettingsLink />
         </header>
         <ChipRow label="Topics">
           {TOPICS.map((t) => (
@@ -1802,6 +1802,8 @@ export function App() {
             ))}
           </div>
         )}
+
+        {(topic === 'linux' || topic === 'science') && <div class="followrow"><FollowButton sub={topic} name={topic === 'linux' ? 'Linux' : 'Science'} following={settings.following} onFollow={toggleFollowing} /></div>}
 
         {load.state === 'loading' && <p class="note">Loading the latest stories…</p>}
         {load.state === 'error' && (

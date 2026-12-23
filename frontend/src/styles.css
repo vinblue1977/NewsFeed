@@ -50,6 +50,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .subchips { display: flex; gap: 4px; margin: 0 16px 8px; padding: 3px; background: var(--chip); border-radius: 10px; }  /* a chip's narrower views */
 .subchips button { flex: 1; min-height: 44px; border: 0; border-radius: 8px; background: none; font-size: 14px; color: #c4c7cc; }
 .subchips button.on { background: #3a3f47; color: #fff; font-weight: 600; }
+.followrow { display: flex; justify-content: flex-end; padding: 4px 16px 8px; }  /* not in the header: the heading and a named button do not both fit */
 
 .sec { display: flex; justify-content: space-between; align-items: center; padding: 6px 16px; }
 .sec b { font-size: 19px; font-weight: 600; }
