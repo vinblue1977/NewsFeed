@@ -130,7 +130,7 @@ _WORD = re.compile(r"[^\W\d_][\w'’]*")  # a word starts with a letter, so "2",
 
 def headline_like(item: dict[str, Any]) -> bool:
     """Whether the title reads as a news headline and not a web page's title. A Google News search of one site returns the site's
-    pages too: "Home | Tripp Elementary School", "District 102", or just the site name. Looking at the part before any "|" (the
+    pages too: "Home | Brook Elementary School", "District 999", or just the site name. Looking at the part before any "|" (the
     usual page-title separator, also used as "Headline | Publisher"), a headline has three or more words once the site's name
     is taken out."""
     head = item["title"].split("|", 1)[0]

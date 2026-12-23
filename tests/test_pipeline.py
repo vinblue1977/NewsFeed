@@ -67,7 +67,7 @@ def src(id: str, host: str, **kw: Any) -> Source:  # noqa: A002
 
 def test_a_news_only_source_drops_page_titles_and_keeps_headlines() -> None:
     page = rss(
-        ("Home | Tripp School", "https://x.example/p1", "", "Fri, 13 Nov 2026 10:00:00 GMT"),
+        ("Home | Brook School", "https://x.example/p1", "", "Fri, 13 Nov 2026 10:00:00 GMT"),
         ("Board adopts the new school calendar", "https://x.example/p2", "", "Fri, 13 Nov 2026 09:00:00 GMT"),
     )
     school = Source("official", "official", "https://school.example/f", "local", trusted=True, news_only=True)
@@ -146,25 +146,25 @@ def test_only_an_official_google_news_search_keeps_just_headline_like_titles() -
 @pytest.mark.parametrize(
     ("title", "headline"),
     [
-        ("District 102 Honor Local Heroes Across Schools on Veterans Day", True),
-        ("Superintendent McIntyre Recognizes Board Members Ahead of Appreciation Day", True),
-        ("- Aptakisic-Tripp School District 102", False),  # just the site name
-        ("District 102", False),
-        ("Home | Aptakisic Junior High School", False),  # a page title
-        ("Board votes 5-2 on new calendar | Aptakisic-Tripp School District 102", True),  # "Headline | Publisher"
-        ("Events | Aptakisic Junior High School", False),
+        ("District 999 Honor Local Heroes Across Schools on Veterans Day", True),
+        ("Superintendent Rivera Recognizes Board Members Ahead of Appreciation Day", True),
+        ("- Meadow-Brook School District 999", False),  # just the site name
+        ("District 999", False),
+        ("Home | Meadow Junior High School", False),  # a page title
+        ("Board votes 5-2 on new calendar | Meadow-Brook School District 999", True),  # "Headline | Publisher"
+        ("Events | Meadow Junior High School", False),
         (
-            "aptakisic-tripp school district 102 - Aptakisic-Tripp School District 102",
+            "meadow-brook school district 102 - Meadow-Brook School District 999",
             False,
         ),  # the name in another case, then nothing
         ("Snow day declared", True),  # a short headline is still a headline
         ("Board adopts calendar", True),
         ("Home 2 3 4", False),  # digits are not words
-        ("Pritchett Elementary", False),
+        ("Maple Elementary", False),
     ],
 )
 def test_headline_like_tells_a_headline_from_a_page_title(title: str, headline: bool) -> None:
-    assert headline_like({"title": title, "source": "Aptakisic-Tripp School District 102"}) is headline
+    assert headline_like({"title": title, "source": "Meadow-Brook School District 999"}) is headline
 
 
 def test_alert_feeds_are_trusted_official_sources_marked_for_push() -> None:
