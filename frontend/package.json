@@ -6,15 +6,19 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "typecheck": "tsc --noEmit && tsc -p e2e",
+    "test": "vitest run",
+    "preview": "vite preview",
+    "smoke": "playwright test"
   },
   "dependencies": {
     "preact": "11.3.0"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
     "@preact/preset-vite": "2.10.6",
+    "@types/node": "22.20.8",
     "eslint": "10.16.0",
     "globals": "17.15.0",
     "typescript": "6.0.3",

@@ -51,7 +51,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
 
-  # Three parallel jobs; `checks` (the required status) passes only if all of them pass.
+  # Four parallel jobs; `checks` (the required status) passes only if all of them pass.
   python:
     needs: scope
     if: needs.scope.outputs.run_checks == 'true'
@@ -116,6 +116,28 @@ jobs:
       - name: Vulnerability audit of shipped packages
         run: npm audit --prefix frontend --omit=dev --audit-level=high
 
+  # The built PWA in WebKit at an iPhone size, on invented data (frontend/e2e).
+  smoke:
+    needs: scope
+    if: needs.scope.outputs.run_checks == 'true'
+    runs-on: ubuntu-24.04  # pinned; ubuntu-latest moves to 26 on 2026-10-19
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install the PWA's tools (exact versions; no install scripts)
+        run: npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+      - name: Install WebKit and its system libraries (the build the pinned Playwright asks for)
+        run: cd frontend && npx --no-install playwright install --with-deps webkit
+      - name: Browser smoke test at an iPhone size
+        run: make smoke
+
   synth:
     needs: scope
     if: needs.scope.outputs.run_checks == 'true'
@@ -152,7 +174,7 @@ jobs:
         run: make synth SITE_DIR=tests/fixtures/site
 
   checks:
-    needs: [scope, python, frontend, synth]
+    needs: [scope, python, frontend, smoke, synth]
     # Not on cancelled runs (a newer push supersedes them), so they don't show a misleading failure.
     if: ${{ !cancelled() && needs.scope.outputs.run_checks == 'true' }}
     runs-on: ubuntu-24.04  # pinned; ubuntu-latest moves to 26 on 2026-10-19
@@ -160,11 +182,12 @@ jobs:
     steps:
       - name: All checks passed
         run: |
-          echo "python=$PY frontend=$FE synth=$SY"
-          [ "$PY" = success ] && [ "$FE" = success ] && [ "$SY" = success ]
+          echo "python=$PY frontend=$FE smoke=$SM synth=$SY"
+          [ "$PY" = success ] && [ "$FE" = success ] && [ "$SM" = success ] && [ "$SY" = success ]
         env:
           PY: ${{ needs.python.result }}
           FE: ${{ needs.frontend.result }}
+          SM: ${{ needs.smoke.result }}
           SY: ${{ needs.synth.result }}
 
   # Lints the workflow files: actionlint (syntax, expressions, shell) and zizmor (Actions security).

@@ -3,7 +3,7 @@ SITE_DIR ?= frontend/dist
 # The CDK CLI pinned in package-lock.json (`make install` runs npm ci).
 CDK ?= npx --no-install cdk
 
-.PHONY: install check lint test audit frontend privacy lock synth diff clean
+.PHONY: install check lint test audit frontend smoke privacy lock synth diff clean
 
 install:            ## Create the virtualenv and install everything (uv if installed, else pip)
 	if command -v uv >/dev/null; then \
@@ -13,9 +13,10 @@ install:            ## Create the virtualenv and install everything (uv if insta
 	fi
 	npm ci --ignore-scripts --no-audit --no-fund  # the CDK CLI and pyright
 	npm ci --prefix frontend --ignore-scripts --no-audit --no-fund  # the PWA and its tools
+	cd frontend && npx --no-install playwright install webkit  # the browser for `make smoke`
 
 check:              ## Everything CI checks, locally (synth uses a stand-in app, like CI)
-	$(MAKE) privacy lint test frontend audit
+	$(MAKE) privacy lint test frontend smoke audit
 	$(MAKE) synth SITE_DIR=tests/fixtures/site
 
 lint:               ## Python: ruff (with Bandit security rules) and pyright types
@@ -33,6 +34,9 @@ audit:              ## Check dependencies for known vulnerabilities
 frontend:           ## PWA: ESLint, TypeScript types, Vitest, Vite build and the size limit
 	cd frontend && npm run -s lint && npm run -s typecheck && npm run -s test && npm run -s build
 	scripts/check_size.sh frontend/dist
+
+smoke:              ## The built PWA in WebKit at an iPhone size, on invented data (frontend/e2e)
+	cd frontend && npm run -s build && npm run -s smoke
 
 privacy:            ## Fail on emails, AWS account IDs or data exports in tracked files
 	scripts/check_personal_data.sh

@@ -4,7 +4,7 @@ Personal, iPhone-first news PWA: Preact + Vite + TypeScript frontend, Python ing
 
 ## Layout
 
-- `frontend/` Preact PWA (`npm` scripts: lint, typecheck, test, build). Gzipped JS+CSS budget: 150 KB (`scripts/check_size.sh`).
+- `frontend/` Preact PWA (`npm` scripts: lint, typecheck, test, build, smoke: WebKit at an iPhone size on invented data, `e2e/`). Gzipped JS+CSS budget: 150 KB (`scripts/check_size.sh`).
 - `backend/ingest/` ingest Lambda code. Tests import it as `ingest.*`.
 - `infra/` CDK stack, `app.py` entry point. cdk-nag (AwsSolutions) runs on every synth; each suppression needs a reason.
 - `scripts/` privacy guard and size check. `tests/` pytest (coverage floor 90%).
@@ -12,7 +12,7 @@ Personal, iPhone-first news PWA: Preact + Vite + TypeScript frontend, Python ing
 
 ## Commands
 
-- `make install` sets up `.venv` and node tools. `make check` is everything CI runs (privacy, lint, test, frontend, audit, synth). Run it before pushing.
+- `make install` sets up `.venv`, node tools and the WebKit build `make smoke` needs (run it once, and again when Playwright is upgraded). `make check` is everything CI runs (privacy, lint, test, frontend, smoke, audit, synth). Run it before pushing.
 
 ## Pull requests
 
