@@ -9,7 +9,7 @@ names_check="$(dirname "$0")/check_private_names.py"
 show() { python3 "$names_check" --mask <<<"$1"; }
 
 # Emails, except no-reply and example addresses.
-if found="$(git grep --untracked --exclude-standard -nIE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' -- ':!*package-lock.json' \
+if found="$(git -c core.quotePath=false grep --untracked --exclude-standard -nIE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' -- ':!*package-lock.json' \
   | grep -vE '@(users\.)?noreply\.(github|anthropic)\.com|noreply@|@example\.(com|org)')"; then
   show "$found"
   echo "::error::Found email addresses above. Personal emails stay out of the repo."
@@ -30,7 +30,7 @@ if [ "$bad" != 0 ]; then
 fi
 
 # AWS account IDs, except the docs example used in tests.
-if found="$(git grep --untracked --exclude-standard -nowE '[0-9]{12}' -- ':!*package-lock.json' | grep -vE ':123456789012$')"; then
+if found="$(git -c core.quotePath=false grep --untracked --exclude-standard -nowE '[0-9]{12}' -- ':!*package-lock.json' | grep -vE ':123456789012$')"; then
   show "$found"
   echo "::error::Found 12-digit numbers above that look like AWS account IDs. The deploy reads the account from AWS."
   status=1
@@ -39,7 +39,7 @@ fi
 # Private names (see check_private_names.py for where the list comes from). Skipped, and says so, without a list.
 python3 "$names_check" || status=1
 
-if found="$(git ls-files | grep -v '^tests/fixtures/' | grep -iE '\.(xlsx|xls|csv)$')"; then
+if found="$(git -c core.quotePath=false ls-files | grep -v '^tests/fixtures/' | grep -iE '\.(xlsx|xls|csv)$')"; then
   show "$found"
   echo "::error::Data files are tracked above. Exports and dumps must stay out of the repo."
   status=1
