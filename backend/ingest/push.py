@@ -9,7 +9,8 @@ Which stories qualify (strict on purpose, so a push means something):
   - six or more distinct outlets in one cluster, newest article under two hours old, topic switched on; or
   - a lead headline that starts with BREAKING / Developing / LIVE from an outlet on the trusted list, same age and topic rules.
 Quiet hours hold pushes back (they are not marked sent, so a still-fresh story can go out afterwards). At most 2 pushes per run
-and 5 per local day, and one cluster is pushed once: the sent ids are kept in a private state file, pruned after 3 days.
+and 5 per local day, and one story is pushed once (by cluster id, and by item ids in case its cluster merges into another): the
+sent ids are kept in a private state file, pruned after 3 days.
 
 Weather alerts: each active National Weather Service alert of Severe or Extreme severity (from the weather document the run just
 built), not yet ended and not yet sent, when the registration has `weather` on. They go first, are sent through quiet hours (a
@@ -87,6 +88,7 @@ class Notification:
     body: str
     url: str
     topic: str
+    members: tuple[str, ...] = ()  # breaking: the story's item ids, so it is not pushed again under another cluster id
     group: str = ""  # weather: "wxe:<event>", a second dedupe key (the NWS reissues a continuing warning under a new id)
 
     def payload(self) -> dict[str, str]:
@@ -173,6 +175,9 @@ def breaking(feed: dict[str, Any], reg: Registration, sent: dict[str, Any], now:
     for cluster in feed.get("clusters", []):
         if cluster["id"] in sent or cluster["topic"] not in reg.topics:
             continue
+        members = tuple(str(i) for i in cluster.get("items", []))
+        if any(f"item:{i}" in sent for i in members):  # already pushed, then merged into a cluster with another id
+            continue
         published = _when(cluster["published"])
         if published is None or now - published >= MAX_AGE:
             continue
@@ -196,6 +201,7 @@ def breaking(feed: dict[str, Any], reg: Registration, sent: dict[str, Any], now:
                     body=(f"{cluster['sources']} outlets \u00b7 {source}" if many else source)[:BODY_CHARS],
                     url=f"/#/story/{cluster['id']}" if many else f"/#/read/{cluster['lead']}",
                     topic=cluster["topic"],
+                    members=members,
                 ),
             )
         )
@@ -403,8 +409,9 @@ def load_config(ssm: Any = None) -> Config | None:
 
 
 def load_state(s3: Any, name: str, now: datetime) -> dict[str, Any]:
-    """{"sent": {cluster id: iso time}, "days": {local day: count}}, with entries older than KEEP dropped. A missing file is an
-    empty state; any other read error is raised, so a storage hiccup never turns into the same story pushed again."""
+    """{"sent": {cluster id or "item:<id>": iso time}, "days": {local day: count}}, with entries older than KEEP dropped.
+    A missing file is an empty state; any other read error is raised, so a storage hiccup never turns into the same story
+    pushed again."""
     try:
         body = s3.get_object(Bucket=os.environ["DATA_BUCKET"], Key=f"{os.environ['DATA_PREFIX']}/{name}.json")["Body"].read()
         doc = json.loads(body)
@@ -517,6 +524,8 @@ def run_push(
             status = "failed"
             break
         state["sent"][note.id] = now.isoformat(timespec="seconds")
+        for item_id in note.members:
+            state["sent"][f"item:{item_id}"] = now.isoformat(timespec="seconds")
         if note.group:
             state["sent"][note.group] = now.isoformat(timespec="seconds")
         if note.kind not in UNCAPPED:
