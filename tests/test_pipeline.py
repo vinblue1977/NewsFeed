@@ -12,7 +12,7 @@ from ingest import handler as handler_module
 from ingest import pipeline
 from ingest.config import earnings_name, watch_name
 from ingest.feeds import FeedError
-from ingest.pipeline import carry_over, collect, headline_like, local_sources
+from ingest.pipeline import _rules, carry_over, collect, headline_like, local_sources, screen
 from ingest.sources import SOURCES, Source
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
@@ -2168,3 +2168,27 @@ def test_tom_s_guide_shopping_posts_are_dropped_and_its_news_stays() -> None:
     )
     items, _ = collect([_real("tomsguide")], now=NOW, fetcher=lambda url: docs)
     assert sorted(i["title"] for i in items) == sorted(kept)
+
+
+@pytest.mark.parametrize(
+    ("title", "news_only", "kept"),
+    [
+        ("Oakwood Elementary School", True, False),
+        ("Oakwood Junior High School", True, False),
+        ("North Oak Early Learning Center", True, False),
+        ("Oakwood High School | Example District", True, False),
+        ("Holiday Hours", False, False),
+        ("Office Hours", True, False),
+        ("Fire Closes Oakwood Elementary School", True, True),
+        ("Students Return to Oakwood Elementary School", True, True),
+        ("Shooting Near Oakwood High School", True, True),
+        ("Oakwood Elementary School", False, True),  # only a site search returns page titles
+        ("Village Sets Holiday Hours For Offices", False, True),
+        ("The Job Center will be closed December 24 and 25.", False, True),
+    ],
+)
+def test_bare_page_titles_from_local_sources_are_dropped(title: str, news_only: bool, kept: bool) -> None:
+    source = Source("official", "official", "https://school.example/f", "local", trusted=True, news_only=news_only)
+    item = {"title": title, "url": "https://school.example/a", "summary": "", "source": "Example District", "topic": "local"}
+
+    assert (screen(item, source, _rules())[0] is None) is kept

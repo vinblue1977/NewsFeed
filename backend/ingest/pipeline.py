@@ -221,6 +221,19 @@ CNBC_POLITICS_TITLE = re.compile(r"\bdaylight saving\b", re.IGNORECASE)
 NEWSLETTER_TITLE = re.compile(r"\bnewsletter\b(?:\s*[-–—|:(].*)?$", re.IGNORECASE)
 
 
+# A local page's generic label, as the whole title ("Holiday Hours"): a notice or menu page that says nothing as a card.
+PAGE_LABEL_TITLE = re.compile(
+    r"^(?:home(?: ?page)?|(?:holiday |office )?hours|contact us|about us|staff directory|calendar)(?:\s*\|.*)?$", re.IGNORECASE
+)
+# A school's own page, titled with just its name ("Oakwood Elementary School"). For news_only sources alone, and case-sensitive:
+# up to three capitalised name words before the school type, none of them a word that starts a short headline.
+_HEADLINE_STARTS = r"At|Near|Outside|Inside|To|For|From|In|On|New|Fire|Visits?|Opens?|Closes?|Honors?|Welcomes?"
+SCHOOL_PAGE_TITLE = re.compile(
+    rf"^(?:(?!(?:{_HEADLINE_STARTS}) )[A-Z][\w.'’-]* ){{1,3}}"
+    r"(?:(?:Elementary|Primary|Intermediate|Middle|Junior High|High) School|Early (?:Learning|Childhood) Center)(?:\s*\|.*)?$"
+)
+
+
 def corrected_topic(item: dict[str, Any]) -> str | None:
     """A better topic for a clearly misfiled story, or None to keep its own. Business, then World, for a general outlet's
     technology-feed story with no technology words; World for a US-feed story about a foreign country's government or election
@@ -366,7 +379,9 @@ def screen(
         return FILTERED, False  # the search matches places anywhere in an article: an outside paper's story must name one
     if source.topic == "local" and NEWSLETTER_TITLE.search(item["title"]):
         return FILTERED, False
-    if source.news_only and not headline_like(item):
+    if source.topic == "local" and PAGE_LABEL_TITLE.search(item["title"]):
+        return FILTERED, False
+    if source.news_only and (not headline_like(item) or SCHOOL_PAGE_TITLE.search(item["title"])):
         return FILTERED, False
     if source.skip_path and re.search(source.skip_path, urlsplit(item["url"]).path, re.IGNORECASE):
         return FILTERED, False
