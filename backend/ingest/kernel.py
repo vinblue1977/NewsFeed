@@ -35,6 +35,8 @@ def parse_kernel(raw: bytes) -> list[dict[str, str]]:
         stable_version = doc["latest_stable"]["version"]
     except (ValueError, KeyError, TypeError) as exc:
         raise KernelError("not a kernel.org release list") from exc
+    if not isinstance(stable_version, str):  # None would match any version below, a release candidate included
+        raise KernelError("no latest stable version")
 
     def first(moniker: str, *also: str, version: str | None = None) -> dict[str, Any]:
         for r in releases:

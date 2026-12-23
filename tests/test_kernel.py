@@ -45,7 +45,7 @@ def test_parse_kernel_reads_a_new_release_listed_only_as_mainline() -> None:
     assert [(r["branch"], r["version"]) for r in parse_kernel(raw)] == [("Mainline", "7.4"), ("Stable", "7.4"), ("Longterm", "6.1")]
 
 
-def listing(mainline: dict[str, object], stable: str = "7.3.5") -> bytes:
+def listing(mainline: dict[str, object], stable: str | None = "7.3.5") -> bytes:
     """A release list with the given mainline entry, a stable 7.3.5 and a longterm 6.1."""
     return json.dumps(
         {"latest_stable": {"version": stable}, "releases": [mainline, release("stable", "7.3.5"), release("longterm", "6.1")]}
@@ -62,6 +62,7 @@ def listing(mainline: dict[str, object], stable: str = "7.3.5") -> bytes:
             {"latest_stable": {"version": "7.3.5"}, "releases": [release("mainline", "7.4-rc3")]}
         ).encode(),  # nothing else
         listing(release("mainline", "7.4"), stable="9.9.9"),  # the named stable is not in the list
+        listing(release("mainline", "7.4-rc3"), stable=None),  # no stable version named
         listing(release("mainline", "<b>x</b>")),
         listing(release("mainline", "7.4\n")),  # a trailing newline is not a version
         listing(release("mainline", "7.4", "٢٠٢٦-١١-١٧")),  # nor are non-ASCII digits a date
