@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { chipFor, justIn, SUB_CHIPS, viewStories, isAi, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, coverageHeading, isStale, shouldRetryStale, safeUrl, splitRecent, sportSections, teamStories, byBreaking, mixSources, leadOf, leadPicture, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, heat, outletsLine, catchUp, forYou, CATCH_UP_SIZE } from './feed';
+import { chipFor, justIn, SUB_CHIPS, viewStories, isAi, FILM_ORDER, SECTION_KEYS, movedKey, orderedKeys, sectionLabel, SECTION_TOPICS, inOrder, TOPICS, briefing, badgeColor, imageSrc, sections, subtopicsOf, subtopicRoute, coverage, initial, parseFeed, parseRoute, storyLink, storyPage, coverageHeading, isStale, shouldRetryStale, safeUrl, splitRecent, sportSections, teamStories, byBreaking, mixSources, leadOf, leadPicture, timeBuckets, subtopicOf, subtopicLabel, stories, timeAgo, topicLabel, topStory, seenStories, storyTopic, heat, outletsLine, catchUp, forYou, CATCH_UP_SIZE } from './feed';
 import { withoutMuted } from './mute';
 import { withoutSources } from './settings';
 import type { Feed, Item } from './types';
@@ -620,6 +620,33 @@ describe('briefing', () => {
     const list = [at('u1', 'us', 9), at('u2', 'us', 8), at('u3', 'us', 7), at('w', 'world', 2), at('b', 'business', 1)];
     expect(briefing(list, now, 3).map((s) => s.item.id)).toEqual(['u1', 'w', 'b']);
     expect(briefing(list, now, 5).map((s) => s.item.id)).toEqual(['u1', 'u2', 'u3', 'w', 'b']);
+  });
+  it('labels a clustered story by its cluster, not its lead article', () => {
+    const cluster = { id: 'c', title: 'T', topic: 'us' as const, lead: 'x', published: now.toISOString(), sources: 2, items: ['x'] };
+    expect(storyTopic({ ...at('x', 'business', 2), cluster })).toBe('us');
+    expect(storyTopic(at('y', 'business', 1))).toBe('business');
+  });
+  it('passes over a second story on the same subject', () => {
+    const titled = (id: string, sources: number, title: string): Story => ({ ...at(id, 'us', sources), item: { ...at(id, 'us', sources).item, title } });
+    const list = [
+      titled('a', 5, 'Navy warship spotted off Cuba as military weighs a strike'),
+      titled('b', 4, 'Ambassador calls Cuba shaky as military activity draws attention'),
+      titled('c', 3, 'Christmas Eve storm cuts power across Ohio'),
+      titled('d', 2, 'Christmas Eve blaze displaces families in Texas'),
+    ];
+    expect(briefing(list, now).map((s) => s.item.id)).toEqual(['a', 'c', 'd']);
+  });
+  it('counts a place of several words as one name', () => {
+    const titled = (id: string, sources: number, title: string): Story => ({ ...at(id, 'us', sources), item: { ...at(id, 'us', sources).item, title } });
+    const list = [
+      titled('a', 5, 'Los Angeles schools close as smoke spreads'),
+      titled('b', 4, 'Los Angeles mayor unveils a transit budget'),
+      titled('c', 3, 'North Carolina court blocks new voting map'),
+      titled('d', 2, 'North Carolina ferry runs aground near the coast'),
+      titled('e', 2, 'South Korea lawmakers pass pension reform'),
+      titled('f', 1, 'South Korea chipmaker reports record sales'),
+    ];
+    expect(briefing(list, now, 6).map((s) => s.item.id).sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
   });
   it('skips stories older than a day and handles a short list', () => {
     expect(briefing([at('old', 'us', 9, 30), at('new', 'us', 1)], now).map((s) => s.item.id)).toEqual(['new']);

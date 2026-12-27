@@ -53,6 +53,9 @@ W_CONTAINMENT = 0.45  # and make up this share of the lighter headline's weight,
 W_CONTAINMENT_SHORT = 0.5  # the share needed instead with one shared word fewer
 W_EVIDENCE = 5  # with this many shared words (a rare number counts twice), or one fewer and half of the lighter headline's weight
 W_RARE_NUMBER = 0.8  # a number this rare in the feed (a count, a score) is as good as two shared words
+W_RARE_NAME = 0.75  # a word this rare in the feed names the occasion ("Kwanzaa")
+# Words any celebration headline may use: however rare in a feed, they do not say which occasion it is.
+_OCCASION_WORDS = frozenset("celebrate birthday anniversary year day week holiday season start beginning".split())
 W_WINDOW = timedelta(hours=12)  # the second chance only applies to headlines published this close together
 SUPPORT = 2  # members of a cluster that must match an item before a second-chance match lets it join
 FUSE_TWINS = 2  # members of each cluster the item must be a near-twin of (a cluster of one: that one), so one headline
@@ -79,6 +82,7 @@ _STOPWORDS = frozenset(
     "live update updates watch video photos report reports happened".split()  # "- as it happened": a live blog's suffix
 )
 _WORD = re.compile(r"[a-z0-9]+")
+_ORDINAL = re.compile(r"^(\d+)(?:st|nd|rd|th)$")
 _PHRASES = (("man city", "manchester city"),)  # a short name and its long form
 # Spelling and wording variants of one word, folded to a single token: British/American spelling, a name spelled two ways,
 # number words, and the verbs that report a death.
@@ -137,6 +141,7 @@ _CANON: dict[str, str] = {
             ("korean", "korea"),
         )
     },
+    **{w: "celebrate" for w in "celebrates celebrated celebrating celebration celebrations".split()},
     "explosion": "blast",
     "explosions": "blast",
     # One crime, several forms of the word: "burglary", "burglars", "burglarize" (a plural 's' is folded later, so "burglars" is
@@ -203,7 +208,7 @@ def tokens(title: str) -> frozenset[str]:
         text = re.sub(rf"\b{short}\b", long, text)
     out = set()
     for word in _WORD.findall(text):
-        word = _CANON.get(word) or word
+        word = _CANON.get(word) or _ORDINAL.sub(r"\1", word)  # "60th anniversary" and "marks 60 years"
         if word in _STOPWORDS:
             continue
         if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
@@ -228,6 +233,16 @@ def _score(
         if weight is not None and sum(weight[t] for t in a & b) / sum(weight[t] for t in a | b) < W_FLOOR:
             return 0.0
         return max(jaccard, contained)
+    # One anniversary or festival told two ways: both say "celebrate", and share the number and a rare name. Just under
+    # JACCARD, so joining a story of two or more still takes two members that agree.
+    if (
+        weight is not None
+        and close
+        and "celebrate" in a & b
+        and any(t.isdigit() for t in a & b)
+        and any(not t.isdigit() and t not in _OCCASION_WORDS and weight[t] >= W_RARE_NAME for t in a & b)
+    ):
+        return JACCARD - 0.001
     if weight is not None and close:
         w_shared = sum(weight[t] for t in a & b)
         w_contained = w_shared / min(sum(weight[t] for t in a), sum(weight[t] for t in b))

@@ -848,7 +848,7 @@ def test_full_run_writes_the_quotes_to_the_private_file_only(monkeypatch: pytest
     s3 = WatchS3(["AAA"])
     asked = _watch_setup(monkeypatch, s3, CLOSED)  # closed, but there is no quotes file yet: it is written
     monkeypatch.setattr(handler_module, "build_weather", lambda lat, lon: {"generated": "w"})
-    monkeypatch.setattr(handler_module, "build_scores", lambda **_: {"generated": "s"})
+    monkeypatch.setattr(handler_module, "build_scores", lambda: {"generated": "s"})
     result = handler_module.handler({}, object())
     assert (result["weather"], result["markets"], result["scores"]) == ("ok", "ok", "ok")
     assert asked == [["AAA"]]
@@ -870,16 +870,6 @@ def test_full_run_writes_the_quotes_to_the_private_file_only(monkeypatch: pytest
     }
     assert result["earnings"] == "ok"
     assert written[f"data/{earnings_name(KEY)}.json"] == {"generated": "e", "symbols": ["AAA"], "items": []}
-
-
-def test_the_last_scores_file_is_optional(monkeypatch: pytest.MonkeyPatch) -> None:
-    def denied(s3: Any, name: str) -> Any:
-        raise ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
-
-    monkeypatch.setattr(handler_module, "read_doc", lambda s3, name: {"cricketOver": ["1"], "name": name})
-    assert handler_module.saved_scores(None) == {"cricketOver": ["1"], "name": "scores"}
-    monkeypatch.setattr(handler_module, "read_doc", denied)
-    assert handler_module.saved_scores(None) is None
 
 
 @pytest.mark.parametrize("key", [None, KEY])
@@ -974,7 +964,7 @@ def test_one_failing_side_document_does_not_affect_the_others(monkeypatch: pytes
     s3 = FakeS3()
     _weather_handler_setup(monkeypatch, s3)
     monkeypatch.setattr(handler_module, "build_weather", lambda lat, lon: {"generated": "w"})
-    monkeypatch.setattr(handler_module, "build_scores", lambda **_: {"generated": "s"})  # markets stays down
+    monkeypatch.setattr(handler_module, "build_scores", lambda: {"generated": "s"})  # markets stays down
     result = handler_module.handler({}, object())
     assert (result["weather"], result["markets"], result["scores"]) == ("ok", "skipped", "ok")
     assert sorted(p["Key"] for p in s3.puts) == ["data/articles.json", "data/feed.json", "data/scores.json", "data/weather.json"]
@@ -984,7 +974,7 @@ def test_scores_and_the_watchlist_are_written_even_when_the_feed_run_is_rejected
     s3 = WatchS3(["AAA"])
     _watch_setup(monkeypatch, s3, OPEN)
     monkeypatch.setattr(handler_module, "SOURCES", (src("bad", "missing"),))
-    monkeypatch.setattr(handler_module, "build_scores", lambda **_: {"generated": "s"})
+    monkeypatch.setattr(handler_module, "build_scores", lambda: {"generated": "s"})
     with pytest.raises(RuntimeError, match="keeping the previous feed"):
         handler_module.handler({}, object())
     assert sorted(p["Key"] for p in s3.puts) == sorted(
@@ -2214,3 +2204,152 @@ def test_a_removed_sources_stored_story_goes_and_a_linux_one_moves_to_its_tile()
 def test_a_stored_health_or_opinion_story_goes_on_the_next_run(source_id: str, topic: str) -> None:
     old = {**_story(1), "source_id": source_id, "topic": topic, "subtopic": topic}
     assert _carry([old], list(SOURCES)) == []
+
+
+def _filed(source_id: str, path: str, title: str) -> dict[str, Any]:
+    """A story as its source files it, screened by that source's rules."""
+    source = next(s for s in SOURCES if s.id == source_id)
+    item: dict[str, Any] = {
+        "title": title,
+        "url": f"https://www.example.com{path}",
+        "summary": "",
+        "source": source.name,
+        "source_id": source.id,
+        "topic": source.topic,
+    }
+    if source.subtopic:
+        item["subtopic"] = source.subtopic
+    verdict, _ = screen(item, source, _rules())
+    item["verdict"] = verdict
+    return item
+
+
+@pytest.mark.parametrize(
+    ("source_id", "path", "title", "kept"),
+    [
+        ("espn-nfl", "/futbol-americano/nota/_/id/1/x", "Los equipos anuncian sus bajas", False),
+        ("espn-nfl", "/nfl/story/_/id/1/x", "Team rules out its tight end", True),
+        ("guardian-tennis", "/sport/gallery/2026/dec/27/x", "The year's best pictures", False),
+        ("guardian-tennis", "/sport/2026/dec/24/x", "The 2026 sports time capsule: 20 stories", False),
+        ("guardian-tennis", "/sport/2026/dec/24/tennis-x", "Player to miss the Australian Open", True),
+    ],
+)
+def test_spanish_nfl_and_all_sport_roundups_are_left_out(source_id: str, path: str, title: str, kept: bool) -> None:
+    assert (_filed(source_id, path, title)["verdict"] is None) is kept
+
+
+def test_a_stored_spanish_nfl_story_goes_on_the_next_run() -> None:
+    old = {**_story(1), "source_id": "espn-nfl", "topic": "sports", "subtopic": "nfl"}
+    old["url"] = "https://www.espn.com/futbol-americano/nota/_/id/1/x"
+    assert _carry([old], list(SOURCES)) == []
+
+
+@pytest.mark.parametrize(
+    ("source_id", "path", "title", "subtopic"),
+    [
+        ("koimoi", "/hollywood-news/x", "A villain explained", "hollywood"),
+        ("koimoi", "/television/x", "Stranger Things finale: who is the new character?", "hollywood"),
+        ("koimoi", "/television/x", "HBO renews the drama for season 2", "hollywood"),
+        *[
+            ("koimoi", "/television/x", f"{show} new episode draws a crowd", "bollywood")
+            for show in ("Taarak Mehta", "Kaun Banega Crorepati", "Shark Tank India", "Naagin 7", "Kapil Show", "MasterChef")
+        ],
+        ("koimoi", "/television/x", "Bigg Boss finale draws a crowd", "bollywood"),
+        ("koimoi", "/fashion-lifestyle/x", "Bridgerton cast salaries", "hollywood"),
+        ("koimoi", "/box-office/x", "Avengers India box office day 9", "hollywood"),
+        ("koimoi", "/box-office/x", "Shah Rukh Khan film beats Avengers", "bollywood"),
+        ("pinkvilla", "/entertainment/hollywood/x", "Singer confirms wedding", "hollywood"),
+        ("pinkvilla", "/entertainment/south/x", "Thriller streaming date", "south"),
+        ("toi-entertainment", "/entertainment/english/hollywood/x", "Sequel crosses a milestone", "hollywood"),
+        ("toi-entertainment", "/entertainment/telugu/movies/news/x", "Actor unveils first look", "south"),
+        ("ie-bollywood", "/article/entertainment/bollywood/x", "Actor on visiting the Harry Potter sets", "bollywood"),
+    ],
+)
+def test_the_bollywood_feeds_stories_go_to_the_tile_they_belong_to(source_id: str, path: str, title: str, subtopic: str) -> None:
+    item = _filed(source_id, path, title)
+    assert (item["verdict"], item["subtopic"]) == (None, subtopic)
+
+
+def test_korean_drama_from_a_bollywood_feed_is_dropped() -> None:
+    assert _filed("koimoi", "/korean/x", "Drama ending explained")["verdict"] is not None
+
+
+@pytest.mark.parametrize(
+    ("title", "topic"),
+    [
+        ("In a season of close losses, the Texans finally close one out against the Eagles", "sports"),
+        ("Packers are barely alive in the playoff race", "sports"),
+        ("Cowboys ranchers sue over water", "us"),
+        ("White House hosts the Eagles after their Super Bowl win", "us"),
+        ("Bills pass the Senate after a win for Democrats", "us"),
+    ],
+)
+def test_an_nfl_story_a_politics_feed_files_moves_to_sports(title: str, topic: str) -> None:
+    item = _filed("abc-politics", "/Politics/wireStory/x", title)
+    assert item["topic"] == topic
+    assert topic != "sports" or item["subtopic"] == "nfl"
+
+
+@pytest.mark.parametrize(
+    ("path", "title", "topic"),
+    [
+        ("/science/wildlife/x", "California condor returns to the wild", "science"),
+        ("/science/space/x", "ISRO tests a new engine", "india"),
+        ("/india/x", "A rare bird returns to the wild", "india"),
+    ],
+)
+def test_world_science_in_the_times_of_india_moves_to_science(path: str, title: str, topic: str) -> None:
+    assert _filed("toi", path, title)["topic"] == topic
+
+
+def test_an_obituary_site_is_not_local_news() -> None:
+    source = local_sources(["https://news.google.com/rss/search?q=Springfield"])[0]
+    item = {
+        "title": "Sam Example remembered",
+        "url": "https://news.google.com/rss/articles/x",
+        "domain": "echovita.com",
+        "summary": "",
+        "source": "Echovita",
+        "topic": "local",
+    }
+    assert screen(item, source, _rules())[0] is not None
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Porch Raiders Beat Holiday Rush In Phoenix",
+        "Bald Eagles Win Protection As Developers Suffer Loss",
+        "Fire at Eagles Lodge a loss for the town",
+        "Tech Titans Report Holiday Wins",
+        "Jaguars and Dolphins among species newly listed as threatened",
+    ],
+)
+def test_a_team_name_in_other_news_does_not_move_a_story_to_sports(title: str) -> None:
+    assert _filed("abc-politics", "/Politics/wireStory/x", title)["topic"] == "us"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Zach Ertz snubbed during Eagles' loss to Texans",
+        "Texans-Eagles: what we learned from the 17-13 win",
+        "Ravens quarterback ruled out",
+    ],
+)
+def test_a_football_story_still_moves_to_sports(title: str) -> None:
+    assert _filed("abc-politics", "/Politics/wireStory/x", title)["topic"] == "sports"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "New frog species found in the Western Ghats",
+        "Chandrayaan-3 data shows what lies under the lunar soil",
+        "Bengaluru researchers build a cheaper sensor",
+        "Ancient tools unearthed at a Tamil Nadu site",
+        "Himalayan glaciers are thinning faster",
+    ],
+)
+def test_indian_science_that_does_not_say_india_stays_in_india(title: str) -> None:
+    assert _filed("toi", "/science/x", title)["topic"] == "india"

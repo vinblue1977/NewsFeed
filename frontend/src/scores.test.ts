@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byState, cricketUpcoming, hasScores, isFresh, liveNow, parseScores, scoresFor, teamCards, teamMatcher, teamSuggestions } from './scores';
+import { byState, cricketUpcoming, hasScores, isFresh, liveNow, parseScores, scoresFor, teamCards, teamMatcher, teamSuggestions, keepStar } from './scores';
 
 const doc = {
   generated: '2026-11-15T19:00:00+00:00',
@@ -178,5 +178,47 @@ describe('my teams', () => {
     expect(got).toContain('Falcons');
     expect(new Set(got.map((g) => g.toLowerCase())).size).toBe(got.length);
     expect(teamSuggestions(undefined)).toEqual([]);
+  });
+});
+
+describe('the cricket cap', () => {
+  it('shows every international the ingest sends under the cricket chip', () => {
+    const entries = Array.from({ length: 40 }, (_, i) => ({ id: `${i}`, line: `A${i} v B${i}` }));
+    const s = parseScores({ generated: '2026-11-15T19:00:00Z', cricket: { ok: true, entries } });
+    expect(scoresFor(s, 'cricket', new Date('2026-11-15T19:10:00Z'))?.cricket).toHaveLength(40);
+  });
+});
+
+describe('keepStar', () => {
+  it('holds the batting star on to its score', () => {
+    expect(keepStar('Northland 247/10 v Southland 8 *')).toBe('Northland 247/10 v Southland 8\u00a0*');
+    expect(keepStar('Northland 45/2* v Southland')).toBe('Northland 45/2* v Southland');
+  });
+});
+
+describe('cricket under All', () => {
+  const now = new Date('2026-11-15T19:10:00Z');
+  const read = (entries: object[]) => parseScores({ generated: '2026-11-15T19:00:00Z', cricket: { ok: true, entries } });
+
+  it('keeps room for results behind the matches to come, and never drops a live one for them', () => {
+    const to = (i: number) => ({ id: `u${i}`, line: `A${i} v B${i}` });
+    const done = [1, 2, 3].map((i) => ({ id: `r${i}`, line: `C${i} 100 v D${i} 90`, over: true }));
+    const ids = (live: number) => scoresFor(read([...Array.from({ length: live }, (_, i) => ({ id: `l${i}`, line: 'E 1 v F', live: true })), ...[1, 2, 3, 4, 5, 6].map(to), ...done]), undefined, now)?.cricket.map((c) => c.id);
+    expect(ids(0)).toEqual(['u1', 'u2', 'u3', 'r1', 'r2']);
+    expect(ids(5)).toEqual(['l0', 'l1', 'l2', 'l3', 'l4']);
+  });
+
+  it('shows a match at stumps as neither finished, upcoming nor live', () => {
+    const s = read([{ id: 's', line: 'Northland v Southland', live: false, over: false, note: 'Stumps' }]);
+    expect(s?.cricket[0]).toMatchObject({ note: 'Stumps', live: false, over: false });
+    expect(s?.cricket.map(cricketUpcoming)).toEqual([false]);
+    expect(liveNow(s, now)).toEqual([]);
+    expect(teamCards(s, ['Northland'], now)[0]).toMatchObject({ state: 'pre', note: 'Stumps' });
+    expect(scoresFor(s, undefined, now)?.cricket).toHaveLength(1);
+  });
+
+  it('offers team names without the batting star or the declaration mark', () => {
+    const s = read([{ id: '1', line: 'Australia * v England 429/9d' }, { id: '2', line: 'Ireland 8/0 * v Scotland' }]);
+    expect(teamSuggestions(s)).toEqual(['Australia', 'England', 'Ireland', 'Scotland']);
   });
 });

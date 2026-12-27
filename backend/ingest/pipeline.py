@@ -15,6 +15,7 @@ from ingest.filters import block_reason, host_matches
 from ingest.sources import (
     ARS_ENTERTAINMENT_PATH,
     ARS_HEALTH_PATH,
+    INDIA_ANGLE,
     NOT_POLITICS_RE,
     NOT_TECH_TITLE,
     NOT_WORLD_PATH,
@@ -77,6 +78,7 @@ LOCAL_SEARCH_NOISE_DOMAINS = frozenset(
     {
         "flowrestling.org",  # wrestling event pages from any state ("How to Watch ... @ ...")
         "tributearchive.com",  # obituary listings
+        "echovita.com",  # obituary listings
         "facebook.com",  # a page's post, not a publisher
         "storymaps.arcgis.com",  # a map or project tracker page
         "realtor.com",  # home listings and market blurbs, not local news
@@ -215,6 +217,68 @@ BOLLYWOOD_TITLE = re.compile(
 HARD_NEWS_TITLE = re.compile(
     r"\b(?:arrest\w*|court|police|killed|shot|threat\w*|attack\w*|dies|died|death|murder\w*|jail\w*)\b", re.IGNORECASE
 )
+# Showbiz: the Bollywood feeds also carry Western and South Indian stories, and the publisher's URL section says which.
+HOLLYWOOD_PATH = re.compile(r"^/(?:entertainment/(?:english/)?hollywood|hollywood-news)/")
+SOUTH_PATH = re.compile(r"^/entertainment/(?:south|tamil|telugu|malayalam|kannada)/")
+# Koimoi's other sections. Its TV section mixes Western and Indian shows: only a Western network, streamer or show named in
+# the headline moves a story. Korean drama has no tile.
+KOIMOI_TV_PATH = re.compile(r"^/television/")
+KOIMOI_KOREAN_PATH = re.compile(r"^/korean/")
+WESTERN_TV_TITLE = re.compile(
+    r"\b(?:HBO|Hulu|Disney\+|Apple TV|Paramount\+|Peacock|BBC|NBC|CBS|AMC|Showtime|Starz|Emmys?|Marvel|Star Wars|Harry Potter"
+    r"|Bridgerton|Stranger Things|Game of Thrones|House of (?:the )?Dragon|The Boys|Euphoria|Heated Rivalry|The Last of Us"
+    r"|The White Lotus|Severance|Yellowstone|Landman|Grey(?:'|’)?s Anatomy|Doctor Who|Saturday Night Live)(?!\w)",
+    re.IGNORECASE,
+)
+# Western franchises that the two mixed Indian film feeds report outside a Hollywood section ("Avengers India box office").
+MIXED_SHOWBIZ_FEEDS = frozenset({"koimoi", "pinkvilla"})
+HOLLYWOOD_TITLE = re.compile(
+    r"\b(?:Marvel|Avengers|DC Studios|Harry Potter|Bridgerton|Dune(?: Part)? (?:3|Three)|Jumanji|Star Wars)\b", re.IGNORECASE
+)
+# NFL team names that are not also everyday news words (Bills, Giants, Jets, Chiefs, Lions, Saints and Panthers are left out).
+NFL_TEAM = re.compile(
+    r"\b(?:Texans|Eagles|Vikings|Commanders|Steelers|Seahawks|49ers|Buccaneers|Bengals|Packers|Cowboys|Broncos|Raiders|Falcons"
+    r"|Ravens|Colts|Dolphins|Jaguars|Titans|Rams|Browns)\b"
+)
+# A cue no other news uses moves a story naming one team; otherwise it takes two team names and a game word ("Porch Raiders
+# Beat Holiday Rush" and "Jaguars and Dolphins ... listed as threatened" are not football).
+NFL_CUE = re.compile(r"\b(?:NFL|AFC|NFC|[Qq]uarterback|[Tt]ouchdowns?|[Pp]layoff (?:race|berth|spot))\b")
+NFL_GAME_WORD = re.compile(
+    r"\b(?:loss(?:es)?|wins?|beat(?:s|ing)?|defeats?|games?|season|overtime|rout|playoffs?)\b", re.IGNORECASE
+)
+# The Times of India top stories carry world science too; one with no Indian angle goes to Science. An Indian story often names
+# only a state, city, mission or landscape.
+_INDIAN_PLACES = (
+    r"Andhra|Arunachal|Assam|Bihar|Chhattisgarh|Goa|Gujarat|Haryana|Himachal|Jharkhand|Karnataka|Kerala|Madhya Pradesh"
+    r"|Maharashtra|Manipur|Meghalaya|Mizoram|Nagaland|Odisha|Punjab|Rajasthan|Sikkim|Tamil Nadu|Telangana|Tripura"
+    r"|Uttar Pradesh|Uttarakhand|West Bengal|Kashmir|Ladakh|Andaman|Nicobar|Lakshadweep|Bengaluru|Bangalore|Chennai"
+    r"|Hyderabad|Kolkata|Pune|Ahmedabad|Jaipur|Lucknow|Kochi|Guwahati|Bhopal|Nagpur|Indore|Patna|Mysuru|Thiruvananthapuram"
+    r"|Varanasi|Chandigarh|Sriharikota|Himalaya\w*|(?:Western|Eastern) Ghats|Aravallis?|Sundarbans|Thar Desert|Ganga|Ganges"
+    r"|Brahmaputra"
+)
+_INDIAN_SCIENCE_NAMES = r"ISRO|IIT|IISc|TIFR|DRDO|CSIR|ICMR|Chandrayaan|Gaganyaan|Mangalyaan|Aditya-L1|PSLV|GSLV|AstroSat"
+INDIAN_SCIENCE = re.compile(rf"\b(?:{INDIA_ANGLE}|Indians?|{_INDIAN_PLACES}|{_INDIAN_SCIENCE_NAMES})\b")
+# The sub-topic a moved story takes on.
+MOVED_SUBTOPIC = {"entertainment": "bollywood", "sports": "nfl", "science": "science"}
+
+
+def showbiz_section(item: dict[str, Any]) -> str | None:
+    """For a story filed as Bollywood: "hollywood" or "south" when its URL section (or, in a mixed feed, a Western franchise in
+    its headline) says so, "" to drop it (Korean drama), None to leave it."""
+    path, title, feed = urlsplit(item["url"]).path, item["title"], item.get("source_id")
+    if HOLLYWOOD_PATH.search(path):
+        return "hollywood"
+    if SOUTH_PATH.search(path):
+        return "south"
+    if feed == "koimoi" and KOIMOI_KOREAN_PATH.search(path):
+        return ""
+    if feed == "koimoi" and KOIMOI_TV_PATH.search(path) and WESTERN_TV_TITLE.search(title):
+        return "hollywood"
+    if feed in MIXED_SHOWBIZ_FEEDS and HOLLYWOOD_TITLE.search(title) and not BOLLYWOOD_TITLE.search(title):
+        return "hollywood"
+    return None
+
+
 # CNBC files the daylight-saving politics story under Business; a Business word keeps it.
 CNBC_POLITICS_TITLE = re.compile(r"\bdaylight saving\b", re.IGNORECASE)
 # A newsletter issue in a local feed ("December Mainstream Newsletter"): a mailing, not a story. A trailing suffix is allowed.
@@ -240,8 +304,21 @@ def corrected_topic(item: dict[str, Any]) -> str | None:
     """A better topic for a clearly misfiled story, or None to keep its own. Business, then World, for a general outlet's
     technology-feed story with no technology words; World for a US-feed story about a foreign country's government or election
     that does not name the US (or about a disaster, attack or conflict there: "Serbian explosives factory blast"); Showbiz for a
-    Bollywood story in a World or US feed (unless it has a hard-news angle); US for CNBC's daylight-saving politics story."""
+    Bollywood story in a World or US feed (unless it has a hard-news angle); US for CNBC's daylight-saving politics story;
+    Sports (NFL) for a game story a US feed files (ABC puts AP recaps under /Politics/); Science for a Times of India science
+    story with no Indian angle."""
     title = item["title"]
+    if item["topic"] == "us" and not re.search(POLITICS_RE, title, re.IGNORECASE):
+        teams = set(NFL_TEAM.findall(title))
+        if (teams and NFL_CUE.search(title)) or (len(teams) > 1 and NFL_GAME_WORD.search(title)):
+            return "sports"
+    if (
+        item["topic"] == "india"
+        and item.get("source_id") == "toi"
+        and urlsplit(item["url"]).path.startswith("/science/")
+        and not INDIAN_SCIENCE.search(f"{title} {item.get('summary', '')}")
+    ):
+        return "science"
     if item["topic"] in ("world", "us") and BOLLYWOOD_TITLE.search(title) and not HARD_NEWS_TITLE.search(title):
         return "entertainment"
     if (
@@ -398,9 +475,16 @@ def screen(
     if topic := corrected_topic(item):
         item["topic"] = topic
         item.pop("subtopic", None)  # the source's sub-topic belongs to the section the story left
-        if topic == "entertainment":
-            item["subtopic"] = "bollywood"
+        if topic in MOVED_SUBTOPIC:
+            item["subtopic"] = MOVED_SUBTOPIC[topic]
         moved = True
+    if item.get("subtopic") == "bollywood":
+        section = showbiz_section(item)
+        if section == "":
+            return FILTERED, moved
+        if section:
+            item["subtopic"] = section
+            moved = True  # a duplicate must not tag it for another section
     if _leaked(item, rules.sport_leak, rules.sport_angle, rules.not_tech, rules.ars_entertainment):
         return FILTERED, moved  # sport or a TV recap in a news or technology feed: no section of its own
     if item["topic"] == "us" and not item.get("subtopic") and rules.politics.search(item["title"]):

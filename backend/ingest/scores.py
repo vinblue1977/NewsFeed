@@ -1,30 +1,27 @@
-"""Sports scores for data/scores.json: NFL and ATP tennis from ESPN's scoreboard API, cricket from ESPNcricinfo's live RSS
-(ESPN's scoreboard header says which of those matches are over).
+"""Sports scores for data/scores.json: NFL and ATP tennis from ESPN's scoreboard API, international cricket from ESPN's
+scoreboard header, asked for yesterday, today and tomorrow (UTC).
 
 ESPN's API is unofficial, so each sport fails soft: `ok` says whether it could be read, and one broken sport never hides the
 others. Only when fewer than half could be read does the build raise, so the previous file stays in place."""
 
-import hashlib
 import json
 import re
 import time
-import xml.etree.ElementTree as ET  # noqa: S405  (DOCTYPE/ENTITY declarations are rejected first; see check_safe_xml)
 from concurrent.futures import Future, ThreadPoolExecutor, wait
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
-from ingest.feeds import FeedError, check_safe_xml, clean_text, fetch, parse_xml
+from ingest.feeds import FeedError, clean_text, fetch
 
 ESPN = "https://site.api.espn.com/apis/site/v2/sports"
 NFL_URL = f"{ESPN}/football/nfl/scoreboard"
 ATP_URL = f"{ESPN}/tennis/atp/scoreboard"
-CRICKET_URL = "https://static.espncricinfo.com/rss/livescores.xml"
-CRICKET_RESULTS_URL = "https://site.api.espn.com/apis/personalized/v2/scoreboard/header?sport=cricket"
+CRICKET_URL = "https://site.api.espn.com/apis/personalized/v2/scoreboard/header?sport=cricket"
 JSON_ACCEPT = "application/json"
-XML_ACCEPT = "application/rss+xml, application/xml, text/xml"
 MAX_PER_SPORT = 20
 MAX_NFL = 32  # with the next week added: a full week of results (16) and a full week to come
+MAX_CRICKET = 80  # three days of a busy month run to 30 or 40 internationals; none should be cut
 WAIT_SECONDS = 8  # a hard cap on the whole fetch; the socket timeout alone can run longer than the fetch deadline
 DEADLINE_SECONDS = 6
 
@@ -201,86 +198,75 @@ def parse_tennis(body: bytes) -> list[dict[str, Any]]:
     return _order(matches)[:MAX_PER_SPORT]
 
 
-_SCORE_TOKENS = re.compile(r"\d+(?:/\d+)?\*?|&")  # runs/wickets, the batting star and the innings separator
+# ESPN's class ids for official internationals: men's Test, ODI and T20I (1-3), then women's (8-10). Associate members'
+# official matches carry the same ids. Domestic and franchise cricket (IPL, BBL included) is "0"; Under-19s have their own.
+_INTERNATIONAL = frozenset({"1", "2", "3", "8", "9", "10"})
+_DETAIL = re.compile(r"\s*\([^)]*\)")  # "(17.3/20 ov, target 158)"
+_STUMPS = re.compile(r"\bstumps\b", re.IGNORECASE)  # ESPN keeps a Test "in" overnight; only its summary says play is over
 
 
-def _cricket_id(line: str, taken: set[str], position: int) -> str:
-    """An id from the team names only, so it survives score updates and reordering of the feed. Two matches with the same
-    teams get a numbered suffix; a line with no letters at all falls back to its position."""
-    names = " ".join(_SCORE_TOKENS.sub(" ", line).lower().split())
-    base = f"cricket-{hashlib.sha256(names.encode()).hexdigest()[:10]}" if names else f"cricket-pos{position}"
-    ident, n = base, 1
-    while ident in taken:
-        n += 1
-        ident = f"{base}-{n}"
-    taken.add(ident)
-    return ident
+def _batting(scores: list[str]) -> int | None:
+    """Which side is batting: ESPN gives overs only for an innings being (or last) batted, and a target only to a chase."""
+    for marker in ("target", "ov"):
+        found = [i for i, score in enumerate(scores) if marker in score]
+        if len(found) == 1:
+            return found[0]
+    return None
 
 
-def parse_cricket(body: bytes) -> list[dict[str, Any]]:
-    """ESPNcricinfo live-scores RSS -> matches. The title is one score line; a '*' marks the side now batting."""
+def _cricket_match(event: dict[str, Any], now: datetime) -> dict[str, Any]:
+    home, away = sorted(event["competitors"], key=lambda c: c.get("homeAway") != "home")
+    names = [clean_text(c["displayName"], 40) for c in (home, away)]
+    scores = [clean_text(c.get("score"), 80) for c in (home, away)]
+    state = {"in": "live", "post": "final"}.get(event["status"], "pre")
+    start = str(event["date"])
+    if state == "live" and not any(scores) and _when(start) > now:  # ESPN calls a match "in" before its start on the day
+        state = "pre"
+    stumps = state == "live" and bool(_STUMPS.search(str(event.get("summary") or "")))
+    live = state == "live" and not stumps
+    batting = _batting(scores) if live else None
+    sides = [
+        " ".join(filter(None, (name, _DETAIL.sub("", score), "*" if i == batting else "")))
+        for i, (name, score) in enumerate(zip(names, scores, strict=True))
+    ]
+    return {
+        "id": f"cricket-{event['id']}",
+        "line": " v ".join(sides),
+        "live": live,
+        "over": state == "final",
+        **({"note": "Stumps"} if stumps else {}),
+        "url": _link(event.get("link")),
+        "state": state,  # for ordering; dropped before writing
+        "start": start,
+    }
+
+
+def parse_cricket(body: bytes, now: datetime) -> list[dict[str, Any]]:
+    """ESPN scoreboard header JSON -> the international matches in it, one score line each; a '*' marks the side batting."""
     try:
-        check_safe_xml(body)
-        root = parse_xml(body)
-    except (FeedError, ET.ParseError) as exc:
-        raise ScoresError(f"cricket: not usable ({type(exc).__name__})") from exc
-    matches = []
-    taken: set[str] = set()
-    for n, item in enumerate(root.iter("item")):
-        line = clean_text(item.findtext("title"))
-        if line:
-            ident = clean_text(item.findtext("guid") or item.findtext("link"), 200)  # stable; the score line changes every update
-            matches.append(
-                {
-                    "id": ident
-                    if _link(ident)
-                    else _cricket_id(line, taken, n),  # never the raw score line: it changes constantly
-                    "line": line,
-                    "live": "*" in line,
-                    "url": _link(item.findtext("link")),
-                }
-            )
-    return matches[:MAX_PER_SPORT]
-
-
-def parse_cricket_finished(body: bytes) -> set[str]:
-    """ESPN scoreboard header JSON -> ids of the matches that are over. The ids are the ones in cricinfo's match links."""
-    try:
-        return {
-            str(event["id"])
-            for sport in json.loads(body)["sports"]
-            for league in sport["leagues"]
-            for event in league["events"]
-            if event.get("status") == "post"
-        }
+        events = [e for sport in json.loads(body)["sports"] for league in sport["leagues"] for e in league["events"]]
+        classes = [str((e.get("class") or {}).get("internationalClassId") or "") for e in events]
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise ScoresError(f"cricket results: not usable ({type(exc).__name__})") from exc
+        raise ScoresError(f"cricket: not usable ({type(exc).__name__})") from exc
+    if events and not any(classes):  # without the class nothing can be told apart: the payload shape changed
+        raise ScoresError("cricket: no match says what class it is")
+    international = [e for e, c in zip(events, classes, strict=True) if c in _INTERNATIONAL]
+    matches = []
+    for event in international:
+        try:  # one malformed match is skipped; the others are still shown
+            matches.append(_cricket_match(event, now))
+        except KeyError, TypeError, ValueError, AttributeError:
+            continue
+    if international and not matches:
+        raise ScoresError("cricket: matches present but none could be read")
+    return matches
 
 
-_MATCH_ID = re.compile(r"/match/(\d+)\.html")
-
-
-def _match_id(match: dict[str, Any]) -> str | None:
-    found = _MATCH_ID.search(f"{match['id']} {match['url']}")
-    return found[1] if found else None
-
-
-def _mark_finished(matches: list[dict[str, Any]], finished: set[str]) -> list[str]:
-    """Mark the matches that are over, returning their ids. The RSS keeps the '*' on the side that batted last after the
-    match ends, so ESPN's word on that wins."""
-    over = []
-    for m in matches:
-        ident = _match_id(m)
-        if ident and ident in finished:
-            m.update(live=False, over=True, line=" ".join(m["line"].replace("*", " ").split()))
-            over.append(ident)
-    return over
-
-
-def _finished_before(previous: Any) -> list[str]:
-    """The finished match ids in the last scores.json: ESPN stops listing a match before the RSS does."""
-    ids = previous.get("cricketOver") if isinstance(previous, dict) else None
-    return [i for i in ids if isinstance(i, str)] if isinstance(ids, list) else []
+def _merge_cricket(days: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """The days' matches as one list (a Test is listed on each of its days), live first, then upcoming, then finished."""
+    matches = {m["id"]: m for day in days for m in day}
+    ordered = _order(list(matches.values()))[:MAX_CRICKET]
+    return [{k: v for k, v in m.items() if k not in ("state", "start")} for m in ordered]
 
 
 def _result(future: Future[Any], fallback: Any) -> Any:
@@ -294,9 +280,12 @@ def _read(url: str, accept: str, parse: Any, get: Any) -> dict[str, Any]:
         return {"ok": False, "entries": []}
 
 
-def build_scores(*, getter: Any = None, now: datetime | None = None, previous: Any = None) -> dict[str, Any]:
-    """{"generated", "nfl": {"ok", "entries"}, "tennis": {...}, "cricket": {...}, "cricketOver": [ids]}. `previous` is the
-    last document written. Raises ScoresError if under half are read."""
+_CRICKET_DAYS = {"cricket-yesterday": -1, "cricket": 0, "cricket-tomorrow": 1}  # in date order: the later day wins
+
+
+def build_scores(*, getter: Any = None, now: datetime | None = None) -> dict[str, Any]:
+    """{"generated", "nfl": {"ok", "entries"}, "tennis": {...}, "cricket": {...}}. Raises ScoresError if under half are
+    read."""
     now = now or datetime.now(UTC)
     get = getter or (lambda url, accept: fetch(url, accept=accept, deadline_seconds=DEADLINE_SECONDS))
     nfl_body: list[bytes] = []
@@ -308,9 +297,10 @@ def build_scores(*, getter: Any = None, now: datetime | None = None, previous: A
     jobs = {
         "nfl": (NFL_URL, JSON_ACCEPT, nfl),
         "tennis": (ATP_URL, JSON_ACCEPT, parse_tennis),
-        "cricket": (CRICKET_URL, XML_ACCEPT, parse_cricket),
-        "results": (CRICKET_RESULTS_URL, JSON_ACCEPT, parse_cricket_finished),  # not a sport: it only corrects cricket
     }
+    for name, offset in _CRICKET_DAYS.items():
+        day = (now + timedelta(days=offset)).astimezone(UTC)
+        jobs[name] = (f"{CRICKET_URL}&dates={day:%Y%m%d}", JSON_ACCEPT, lambda body: parse_cricket(body, now))
     end = time.monotonic() + WAIT_SECONDS
     failed: dict[str, Any] = {"ok": False, "entries": []}
     pool = ThreadPoolExecutor(max_workers=len(jobs) + 1)  # one spare for the next NFL week
@@ -330,12 +320,11 @@ def build_scores(*, getter: Any = None, now: datetime | None = None, previous: A
             sports["nfl"]["entries"] = _with_next_week(sports["nfl"]["entries"], _result(later, failed)["entries"])
     finally:
         pool.shutdown(wait=False, cancel_futures=True)  # a stalled request is abandoned, not waited for
-    results = sports.pop("results")
-    over = _finished_before(previous)
-    if sports["cricket"]["ok"]:  # kept as it was when the RSS could not be read, so nothing is forgotten
-        finished = {*over, *(results["entries"] if results["ok"] else ())}
-        over = _mark_finished(sports["cricket"]["entries"], finished)
+    days = [sports.pop(name) for name in _CRICKET_DAYS]
+    today = sports["cricket"] = days[1]  # without today's matches cricket counts as unread; the other days only add to it
+    if today["ok"]:
+        today["entries"] = _merge_cricket([d["entries"] for d in days])
     good = sum(v["ok"] for v in sports.values())
     if good * 2 < len(sports):  # a mostly failed run must not replace a good file (same rule as the feed)
         raise ScoresError(f"only {good} of {len(sports)} sports could be read; keeping the previous file")
-    return {"generated": now.isoformat(timespec="seconds"), **sports, "cricketOver": over}
+    return {"generated": now.isoformat(timespec="seconds"), **sports}

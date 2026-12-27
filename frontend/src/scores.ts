@@ -37,6 +37,7 @@ export interface CricketMatch {
   line: string;
   live: boolean;
   over?: boolean;  // the ingest knows the match has ended
+  note?: string;  // why a match in progress is not live: "Stumps"
   url: string | undefined;
 }
 
@@ -110,7 +111,8 @@ function cricket(v: unknown): CricketMatch | undefined {
   const o = obj(v);
   const id = str(o?.id, MAX_LINE);
   const line = str(o?.line, MAX_LINE);
-  return o && id && line ? { id, line, live: o.live === true, over: o.over === true, url: link(o.url) } : undefined;
+  const note = str(o?.note);
+  return o && id && line ? { id, line, live: o.live === true, over: o.over === true, ...(note && { note }), url: link(o.url) } : undefined;
 }
 
 const ORDER: Record<GameState, number> = { live: 0, pre: 1, final: 2 };
@@ -146,16 +148,16 @@ export function isFresh(generated: string, now: Date): boolean {
 }
 
 const SPORT_OF = new Map<string, Sport>([['nfl', 'nfl'], ['tennis', 'tennis'], ['cricket', 'cricket']]);  // a Map: the key comes from the URL
-const NFL_RESULTS = 2;  // rows kept for results under All, where a week of games to come would push them all out
-const LIMITS = { all: { nfl: 6, tennis: 4, cricket: 5 }, one: { nfl: 32, tennis: 20, cricket: 20 } } as const;
+const RESULTS = 2;  // rows kept for results under All, where games to come would push them all out
+const LIMITS = { all: { nfl: 6, tennis: 4, cricket: 5 }, one: { nfl: 32, tennis: 20, cricket: 80 } } as const;  // 80: the ingest's cap, so no international is cut
 const LABELS: Record<Sport, string> = { nfl: 'NFL', tennis: 'Tennis', cricket: 'Cricket' };
 
-/** The first `limit` games, keeping room for a few results; a game in play is never dropped for one. */
-function nflRows(games: Game[], limit: number): Game[] {
-  const results = games.filter((g) => g.state === 'final');
-  const others = games.filter((g) => g.state !== 'final');
-  const live = others.filter((g) => g.state === 'live').length;
-  const kept = Math.max(0, Math.min(results.length, Math.max(limit - others.length, Math.min(NFL_RESULTS, limit - live))));
+/** The first `limit` rows, keeping room for a few results; a game in play is never dropped for one. */
+function withResults<T>(items: T[], limit: number, over: (x: T) => boolean, inPlay: (x: T) => boolean): T[] {
+  const results = items.filter(over);
+  const others = items.filter((x) => !over(x));
+  const live = others.filter(inPlay).length;
+  const kept = Math.max(0, Math.min(results.length, Math.max(limit - others.length, Math.min(RESULTS, limit - live))));
   return [...others.slice(0, limit - kept), ...results.slice(0, kept)];
 }
 
@@ -194,8 +196,11 @@ export function liveNow(scores: Scores | undefined, now: Date): LiveCard[] {
   return cards;
 }
 
+/** A cricket line for display: the '*' of the side now batting never wraps onto a line of its own. */
+export const keepStar = (line: string): string => line.replace(/ +\*/g, '\u00a0*');
+
 /** A "Team v Team" line with no score (a number standing on its own, so "U19" does not count) and no star is a fixture that has not started. */
-export const cricketUpcoming = (c: CricketMatch): boolean => !c.live && !c.over && / v /.test(c.line) && !/(^|\s)\d+(\/\d+)?(\s|$)/.test(c.line);
+export const cricketUpcoming = (c: CricketMatch): boolean => !c.live && !c.over && !c.note && / v /.test(c.line) && !/(^|\s)\d+(\/\d+)?(\s|$)/.test(c.line);
 
 /** What the Sports tab shows for `sub` (every sport under All, or the chosen one); undefined when there is nothing to show
  * at all: no scores file, or a sub-topic that has no scores. */
@@ -209,8 +214,8 @@ export function scoresFor(scores: Scores | undefined, sub: string | undefined, n
   const cap = LIMITS[sub ? 'one' : 'all'];
   const shown = (sport: Sport) => !only || only === sport;
   view.down = scores.down.filter(shown).map((k) => LABELS[k]);
-  if (shown('nfl')) view.nfl = nflRows(scores.nfl, cap.nfl);
-  if (shown('cricket')) view.cricket = scores.cricket.slice(0, cap.cricket);
+  if (shown('nfl')) view.nfl = withResults(scores.nfl, cap.nfl, (g) => g.state === 'final', (g) => g.state === 'live');
+  if (shown('cricket')) view.cricket = withResults(scores.cricket, cap.cricket, (c) => c.over === true, (c) => c.live);
   if (shown('tennis')) {
     for (const m of scores.tennis.slice(0, cap.tennis)) {
       const group = view.tennis.find((g) => g.tournament === m.tournament);
@@ -252,7 +257,7 @@ export function teamCards(scores: Scores | undefined, terms: string[], now: Date
     if (m.players.some((p) => has(p.name))) cards.push({ key: `tennis-${m.id}`, state: m.state, sport: m.tournament || 'Tennis', rows: m.players.map((p) => ({ name: p.name, score: p.sets.join(' ') })), line: '', note: m.detail, url: undefined });
   }
   for (const c of scores.cricket) {
-    if (has(c.line)) cards.push({ key: `cricket-${c.id}`, state: c.live ? 'live' : cricketUpcoming(c) ? 'pre' : 'final', sport: 'Cricket', rows: [], line: c.line, note: '', url: c.url });
+    if (has(c.line)) cards.push({ key: `cricket-${c.id}`, state: c.live ? 'live' : c.note || cricketUpcoming(c) ? 'pre' : 'final', sport: 'Cricket', rows: [], line: c.line, note: c.note ?? '', url: c.url });
   }
   return cards.sort((a, b) => RANK[a.state] - RANK[b.state]).slice(0, MY_TEAMS_CARDS);  // the sort is stable: feed order within a state
 }
@@ -267,7 +272,7 @@ export function teamSuggestions(scores: Scores | undefined): string[] {
   for (const g of scores.nfl) names.push(lastWord(g.away.name), lastWord(g.home.name));
   for (const m of scores.tennis) for (const p of m.players) names.push(lastWord(p.name));
   for (const c of scores.cricket) {
-    for (const side of c.line.split(/\s+v\s+/)) names.push(side.split(',')[0]?.replace(/\d+(?:\/\d+)?\*?|&/g, ' ').replace(/\s+/g, ' ').trim() ?? '');
+    for (const side of c.line.split(/\s+v\s+/)) names.push(side.split(',')[0]?.replace(/\d+(?:\/\d+)?d?\*?|&|\*/g, ' ').replace(/\s+/g, ' ').trim() ?? '');
   }
   return [...new Map(names.filter((n) => n.length > 1 && n.length <= 40).map((n) => [n.toLowerCase(), n] as const)).values()].slice(0, 30);
 }
