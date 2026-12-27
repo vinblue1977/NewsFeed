@@ -636,6 +636,18 @@ describe('briefing', () => {
     ];
     expect(briefing(list, now).map((s) => s.item.id)).toEqual(['a', 'c', 'd']);
   });
+  it('counts a place of several words as one name', () => {
+    const titled = (id: string, sources: number, title: string): Story => ({ ...at(id, 'us', sources), item: { ...at(id, 'us', sources).item, title } });
+    const list = [
+      titled('a', 5, 'Los Angeles schools close as smoke spreads'),
+      titled('b', 4, 'Los Angeles mayor unveils a transit budget'),
+      titled('c', 3, 'North Carolina court blocks new voting map'),
+      titled('d', 2, 'North Carolina ferry runs aground near the coast'),
+      titled('e', 2, 'South Korea lawmakers pass pension reform'),
+      titled('f', 1, 'South Korea chipmaker reports record sales'),
+    ];
+    expect(briefing(list, now, 6).map((s) => s.item.id).sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  });
   it('skips stories older than a day and handles a short list', () => {
     expect(briefing([at('old', 'us', 9, 30), at('new', 'us', 1)], now).map((s) => s.item.id)).toEqual(['new']);
     expect(briefing([], now)).toEqual([]);

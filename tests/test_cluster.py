@@ -657,3 +657,25 @@ def test_one_anniversary_told_two_ways_is_one_story() -> None:
     )
     cluster_items(items)
     assert items[0]["cluster"] == items[1]["cluster"]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "gap"),
+    [
+        (  # only the generic words are shared
+            "Grandmother in Oakdale celebrates her 100th birthday with a parade downtown",
+            "Retired pilot celebrates 100th birthday by skydiving over Lakeside farmland",
+            "11",
+        ),
+        (  # a shared rare name, but not published close together
+            "Millions celebrate the start of the 60th anniversary of Harvestfest",
+            "Harvestfest marks 60 years as cities host public celebrations",
+            "00",
+        ),
+    ],
+)
+def test_unrelated_or_distant_celebrations_stay_apart(first: str, second: str, gap: str) -> None:
+    later = "2026-11-13T13:00:00+00:00"
+    items = _many([mk("a", first, "A", later, topic="world"), mk("b", second, "B", T.format(gap))])
+    cluster_items(items)
+    assert items[0]["cluster"] != items[1]["cluster"]

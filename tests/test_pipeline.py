@@ -2248,7 +2248,12 @@ def test_a_stored_spanish_nfl_story_goes_on_the_next_run() -> None:
     ("source_id", "path", "title", "subtopic"),
     [
         ("koimoi", "/hollywood-news/x", "A villain explained", "hollywood"),
-        ("koimoi", "/television/x", "Season 2: who is the new character?", "hollywood"),
+        ("koimoi", "/television/x", "Stranger Things finale: who is the new character?", "hollywood"),
+        ("koimoi", "/television/x", "HBO renews the drama for season 2", "hollywood"),
+        *[
+            ("koimoi", "/television/x", f"{show} new episode draws a crowd", "bollywood")
+            for show in ("Taarak Mehta", "Kaun Banega Crorepati", "Shark Tank India", "Naagin 7", "Kapil Show", "MasterChef")
+        ],
         ("koimoi", "/television/x", "Bigg Boss finale draws a crowd", "bollywood"),
         ("koimoi", "/fashion-lifestyle/x", "Bridgerton cast salaries", "hollywood"),
         ("koimoi", "/box-office/x", "Avengers India box office day 9", "hollywood"),
@@ -2308,3 +2313,43 @@ def test_an_obituary_site_is_not_local_news() -> None:
         "topic": "local",
     }
     assert screen(item, source, _rules())[0] is not None
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Porch Raiders Beat Holiday Rush In Phoenix",
+        "Bald Eagles Win Protection As Developers Suffer Loss",
+        "Fire at Eagles Lodge a loss for the town",
+        "Tech Titans Report Holiday Wins",
+        "Jaguars and Dolphins among species newly listed as threatened",
+    ],
+)
+def test_a_team_name_in_other_news_does_not_move_a_story_to_sports(title: str) -> None:
+    assert _filed("abc-politics", "/Politics/wireStory/x", title)["topic"] == "us"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Zach Ertz snubbed during Eagles' loss to Texans",
+        "Texans-Eagles: what we learned from the 17-13 win",
+        "Ravens quarterback ruled out",
+    ],
+)
+def test_a_football_story_still_moves_to_sports(title: str) -> None:
+    assert _filed("abc-politics", "/Politics/wireStory/x", title)["topic"] == "sports"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "New frog species found in the Western Ghats",
+        "Chandrayaan-3 data shows what lies under the lunar soil",
+        "Bengaluru researchers build a cheaper sensor",
+        "Ancient tools unearthed at a Tamil Nadu site",
+        "Himalayan glaciers are thinning faster",
+    ],
+)
+def test_indian_science_that_does_not_say_india_stays_in_india(title: str) -> None:
+    assert _filed("toi", "/science/x", title)["topic"] == "india"

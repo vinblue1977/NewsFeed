@@ -54,6 +54,8 @@ W_CONTAINMENT_SHORT = 0.5  # the share needed instead with one shared word fewer
 W_EVIDENCE = 5  # with this many shared words (a rare number counts twice), or one fewer and half of the lighter headline's weight
 W_RARE_NUMBER = 0.8  # a number this rare in the feed (a count, a score) is as good as two shared words
 W_RARE_NAME = 0.75  # a word this rare in the feed names the occasion ("Kwanzaa")
+# Words any celebration headline may use: however rare in a feed, they do not say which occasion it is.
+_OCCASION_WORDS = frozenset("celebrate birthday anniversary year day week holiday season start beginning".split())
 W_WINDOW = timedelta(hours=12)  # the second chance only applies to headlines published this close together
 SUPPORT = 2  # members of a cluster that must match an item before a second-chance match lets it join
 FUSE_TWINS = 2  # members of each cluster the item must be a near-twin of (a cluster of one: that one), so one headline
@@ -231,14 +233,16 @@ def _score(
         if weight is not None and sum(weight[t] for t in a & b) / sum(weight[t] for t in a | b) < W_FLOOR:
             return 0.0
         return max(jaccard, contained)
-    # One anniversary or festival told two ways: both say "celebrate", and share the number and a rare name.
+    # One anniversary or festival told two ways: both say "celebrate", and share the number and a rare name. Just under
+    # JACCARD, so joining a story of two or more still takes two members that agree.
     if (
         weight is not None
+        and close
         and "celebrate" in a & b
         and any(t.isdigit() for t in a & b)
-        and any(not t.isdigit() and weight[t] >= W_RARE_NAME for t in a & b)
+        and any(not t.isdigit() and t not in _OCCASION_WORDS and weight[t] >= W_RARE_NAME for t in a & b)
     ):
-        return JACCARD
+        return JACCARD - 0.001
     if weight is not None and close:
         w_shared = sum(weight[t] for t in a & b)
         w_contained = w_shared / min(sum(weight[t] for t in a), sum(weight[t] for t in b))

@@ -202,6 +202,7 @@ def parse_tennis(body: bytes) -> list[dict[str, Any]]:
 # official matches carry the same ids. Domestic and franchise cricket (IPL, BBL included) is "0"; Under-19s have their own.
 _INTERNATIONAL = frozenset({"1", "2", "3", "8", "9", "10"})
 _DETAIL = re.compile(r"\s*\([^)]*\)")  # "(17.3/20 ov, target 158)"
+_STUMPS = re.compile(r"\bstumps\b", re.IGNORECASE)  # ESPN keeps a Test "in" overnight; only its summary says play is over
 
 
 def _batting(scores: list[str]) -> int | None:
@@ -221,7 +222,9 @@ def _cricket_match(event: dict[str, Any], now: datetime) -> dict[str, Any]:
     start = str(event["date"])
     if state == "live" and not any(scores) and _when(start) > now:  # ESPN calls a match "in" before its start on the day
         state = "pre"
-    batting = _batting(scores) if state == "live" else None
+    stumps = state == "live" and bool(_STUMPS.search(str(event.get("summary") or "")))
+    live = state == "live" and not stumps
+    batting = _batting(scores) if live else None
     sides = [
         " ".join(filter(None, (name, _DETAIL.sub("", score), "*" if i == batting else "")))
         for i, (name, score) in enumerate(zip(names, scores, strict=True))
@@ -229,8 +232,9 @@ def _cricket_match(event: dict[str, Any], now: datetime) -> dict[str, Any]:
     return {
         "id": f"cricket-{event['id']}",
         "line": " v ".join(sides),
-        "live": state == "live",
+        "live": live,
         "over": state == "final",
+        **({"note": "Stumps"} if stumps else {}),
         "url": _link(event.get("link")),
         "state": state,  # for ordering; dropped before writing
         "start": start,

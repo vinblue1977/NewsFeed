@@ -539,3 +539,10 @@ def test_the_next_week_does_not_wait_for_a_stalled_feed_of_another_sport(monkeyp
     doc = build_scores(getter=get, now=NOW)
     release.set()
     assert [g["id"] for g in doc["nfl"]["entries"]] == ["next", "done"]
+
+
+def test_a_test_at_stumps_is_not_live_and_not_over() -> None:
+    day = fixture("1", "in", date="2026-11-12T00:00:00Z", scores_=("247", "88/2 (30 ov)"), teams=("A", "B"))
+    stumps, tea = _cricket({**day, "summary": "Stumps"}, {**day, "id": "2", "summary": "Tea"})
+    assert (stumps["live"], stumps["over"], stumps["note"], stumps["line"]) == (False, False, "Stumps", "A 247 v B 88/2")
+    assert tea["live"] is True and "note" not in tea and tea["line"].endswith("*")

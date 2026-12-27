@@ -373,6 +373,12 @@ function words(title: string): Set<string> {
   return out;
 }
 
+// Places of several words are one name: Los Angeles schools and the Los Angeles mayor do not share a subject for that alone.
+const PLACES = ['Los Angeles', 'Las Vegas', 'San Francisco', 'San Diego', 'San Antonio', 'San Jose', 'Kansas City', 'Salt Lake City',
+  'North Carolina', 'South Carolina', 'North Dakota', 'South Dakota', 'West Virginia', 'Rhode Island', 'Puerto Rico', 'South Korea',
+  'North Korea', 'South Africa', 'Saudi Arabia', 'Sri Lanka', 'Hong Kong', 'United States', 'United Kingdom', 'Middle East',
+  'West Bank', 'Tel Aviv', 'Costa Rica', 'Wall Street', 'Silicon Valley'].map((p) => [...words(p)]);
+
 /** What is already on For you, so one story is shown once. Looser than the ingest's clustering on purpose: a wrong match only
  * leaves a story to its topic tab, while a miss repeats it on the page. */
 export interface Seen {
@@ -394,7 +400,13 @@ export function seenStories(feed?: Feed): Seen {
     return shared.length >= SAME_SHARED && shared.length >= SAME_CONTAINED * Math.min(a.size, b.size) && shared.filter((w) => !STOCK.has(w)).length >= SAME_OWN;
   };
   const names = (w: string) => !STOCK.has(w) && !CALENDAR.has(w) && !/^\d+$/.test(w);
-  const subject = (a: Set<string>, b: Set<string>) => [...a].filter((w) => b.has(w) && names(w)).length >= SAME_OWN;
+  const subject = (a: Set<string>, b: Set<string>) => {
+    const shared = new Set([...a].filter((w) => b.has(w) && names(w)));
+    for (const [first, ...rest] of PLACES) {
+      if (first && shared.has(first) && rest.every((w) => shared.has(w))) rest.forEach((w) => shared.delete(w));
+    }
+    return shared.size >= SAME_OWN;
+  };
   const matches = (s: Story, test: typeof alike) => headlinesOf(s).some((a) => headlines.some((b) => test(a, b)));
   return {
     has(s) {

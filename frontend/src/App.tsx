@@ -487,7 +487,7 @@ function MatchRow({ m }: { m: Match }) {
 }
 
 function CricketRow({ c }: { c: CricketMatch }) {
-  const body = <><div class="ln">{keepStar(c.line)}</div>{c.live ? <div class="st live"><b>LIVE</b></div> : cricketUpcoming(c) && <div class="st"><span>Upcoming</span></div>}</>;
+  const body = <><div class="ln">{keepStar(c.line)}</div>{c.live ? <div class="st live"><b>LIVE</b></div> : (c.note || cricketUpcoming(c)) && <div class="st"><span>{c.note || 'Upcoming'}</span></div>}</>;
   return c.url ? <a class="g" href={c.url} {...EXTERNAL}>{body}</a> : <div class="g">{body}</div>;
 }
 

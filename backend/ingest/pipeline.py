@@ -220,11 +220,15 @@ HARD_NEWS_TITLE = re.compile(
 # Showbiz: the Bollywood feeds also carry Western and South Indian stories, and the publisher's URL section says which.
 HOLLYWOOD_PATH = re.compile(r"^/(?:entertainment/(?:english/)?hollywood|hollywood-news)/")
 SOUTH_PATH = re.compile(r"^/entertainment/(?:south|tamil|telugu|malayalam|kannada)/")
-# Koimoi's other sections. Its TV section is mostly Western shows; the big Indian ones are named. Korean drama has no tile.
+# Koimoi's other sections. Its TV section mixes Western and Indian shows: only a Western network, streamer or show named in
+# the headline moves a story. Korean drama has no tile.
 KOIMOI_TV_PATH = re.compile(r"^/television/")
 KOIMOI_KOREAN_PATH = re.compile(r"^/korean/")
-INDIAN_TV_TITLE = re.compile(
-    r"\b(?:Bigg Boss|Anupamaa|TRP|Kapil Sharma|Khatron Ke Khiladi|Indian Idol|Yeh Rishta)\b", re.IGNORECASE
+WESTERN_TV_TITLE = re.compile(
+    r"\b(?:HBO|Hulu|Disney\+|Apple TV|Paramount\+|Peacock|BBC|NBC|CBS|AMC|Showtime|Starz|Emmys?|Marvel|Star Wars|Harry Potter"
+    r"|Bridgerton|Stranger Things|Game of Thrones|House of (?:the )?Dragon|The Boys|Euphoria|Heated Rivalry|The Last of Us"
+    r"|The White Lotus|Severance|Yellowstone|Landman|Grey(?:'|’)?s Anatomy|Doctor Who|Saturday Night Live)(?!\w)",
+    re.IGNORECASE,
 )
 # Western franchises that the two mixed Indian film feeds report outside a Hollywood section ("Avengers India box office").
 MIXED_SHOWBIZ_FEEDS = frozenset({"koimoi", "pinkvilla"})
@@ -236,9 +240,24 @@ NFL_TEAM = re.compile(
     r"\b(?:Texans|Eagles|Vikings|Commanders|Steelers|Seahawks|49ers|Buccaneers|Bengals|Packers|Cowboys|Broncos|Raiders|Falcons"
     r"|Ravens|Colts|Dolphins|Jaguars|Titans|Rams|Browns)\b"
 )
-NFL_CUE = re.compile(r"\b(?:NFL|AFC|NFC|[Pp]layoffs?|[Qq]uarterback|[Tt]ouchdowns?|[Ll]oss(?:es)?|[Ww]ins?|[Bb]eat(?:s|ing)?)\b")
-# The Times of India top stories carry world science too; one with no Indian angle goes to Science.
-INDIAN_SCIENCE = re.compile(rf"\b(?:{INDIA_ANGLE}|Indians?|ISRO|IIT)\b")
+# A cue no other news uses moves a story naming one team; otherwise it takes two team names and a game word ("Porch Raiders
+# Beat Holiday Rush" and "Jaguars and Dolphins ... listed as threatened" are not football).
+NFL_CUE = re.compile(r"\b(?:NFL|AFC|NFC|[Qq]uarterback|[Tt]ouchdowns?|[Pp]layoff (?:race|berth|spot))\b")
+NFL_GAME_WORD = re.compile(
+    r"\b(?:loss(?:es)?|wins?|beat(?:s|ing)?|defeats?|games?|season|overtime|rout|playoffs?)\b", re.IGNORECASE
+)
+# The Times of India top stories carry world science too; one with no Indian angle goes to Science. An Indian story often names
+# only a state, city, mission or landscape.
+_INDIAN_PLACES = (
+    r"Andhra|Arunachal|Assam|Bihar|Chhattisgarh|Goa|Gujarat|Haryana|Himachal|Jharkhand|Karnataka|Kerala|Madhya Pradesh"
+    r"|Maharashtra|Manipur|Meghalaya|Mizoram|Nagaland|Odisha|Punjab|Rajasthan|Sikkim|Tamil Nadu|Telangana|Tripura"
+    r"|Uttar Pradesh|Uttarakhand|West Bengal|Kashmir|Ladakh|Andaman|Nicobar|Lakshadweep|Bengaluru|Bangalore|Chennai"
+    r"|Hyderabad|Kolkata|Pune|Ahmedabad|Jaipur|Lucknow|Kochi|Guwahati|Bhopal|Nagpur|Indore|Patna|Mysuru|Thiruvananthapuram"
+    r"|Varanasi|Chandigarh|Sriharikota|Himalaya\w*|(?:Western|Eastern) Ghats|Aravallis?|Sundarbans|Thar Desert|Ganga|Ganges"
+    r"|Brahmaputra"
+)
+_INDIAN_SCIENCE_NAMES = r"ISRO|IIT|IISc|TIFR|DRDO|CSIR|ICMR|Chandrayaan|Gaganyaan|Mangalyaan|Aditya-L1|PSLV|GSLV|AstroSat"
+INDIAN_SCIENCE = re.compile(rf"\b(?:{INDIA_ANGLE}|Indians?|{_INDIAN_PLACES}|{_INDIAN_SCIENCE_NAMES})\b")
 # The sub-topic a moved story takes on.
 MOVED_SUBTOPIC = {"entertainment": "bollywood", "sports": "nfl", "science": "science"}
 
@@ -253,7 +272,7 @@ def showbiz_section(item: dict[str, Any]) -> str | None:
         return "south"
     if feed == "koimoi" and KOIMOI_KOREAN_PATH.search(path):
         return ""
-    if feed == "koimoi" and KOIMOI_TV_PATH.search(path) and not INDIAN_TV_TITLE.search(title):
+    if feed == "koimoi" and KOIMOI_TV_PATH.search(path) and WESTERN_TV_TITLE.search(title):
         return "hollywood"
     if feed in MIXED_SHOWBIZ_FEEDS and HOLLYWOOD_TITLE.search(title) and not BOLLYWOOD_TITLE.search(title):
         return "hollywood"
@@ -291,7 +310,7 @@ def corrected_topic(item: dict[str, Any]) -> str | None:
     title = item["title"]
     if item["topic"] == "us" and not re.search(POLITICS_RE, title, re.IGNORECASE):
         teams = set(NFL_TEAM.findall(title))
-        if len(teams) > 1 or (teams and NFL_CUE.search(title)):
+        if (teams and NFL_CUE.search(title)) or (len(teams) > 1 and NFL_GAME_WORD.search(title)):
             return "sports"
     if (
         item["topic"] == "india"
