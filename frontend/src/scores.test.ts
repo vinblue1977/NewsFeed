@@ -180,3 +180,11 @@ describe('my teams', () => {
     expect(teamSuggestions(undefined)).toEqual([]);
   });
 });
+
+describe('the cricket cap', () => {
+  it('shows every international the ingest sends under the cricket chip', () => {
+    const entries = Array.from({ length: 40 }, (_, i) => ({ id: `${i}`, line: `A${i} v B${i}` }));
+    const s = parseScores({ generated: '2026-11-15T19:00:00Z', cricket: { ok: true, entries } });
+    expect(scoresFor(s, 'cricket', new Date('2026-11-15T19:10:00Z'))?.cricket).toHaveLength(40);
+  });
+});

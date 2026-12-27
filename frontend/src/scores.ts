@@ -147,7 +147,7 @@ export function isFresh(generated: string, now: Date): boolean {
 
 const SPORT_OF = new Map<string, Sport>([['nfl', 'nfl'], ['tennis', 'tennis'], ['cricket', 'cricket']]);  // a Map: the key comes from the URL
 const NFL_RESULTS = 2;  // rows kept for results under All, where a week of games to come would push them all out
-const LIMITS = { all: { nfl: 6, tennis: 4, cricket: 5 }, one: { nfl: 32, tennis: 20, cricket: 20 } } as const;
+const LIMITS = { all: { nfl: 6, tennis: 4, cricket: 5 }, one: { nfl: 32, tennis: 20, cricket: 80 } } as const;  // 80: the ingest's cap, so no international is cut
 const LABELS: Record<Sport, string> = { nfl: 'NFL', tennis: 'Tennis', cricket: 'Cricket' };
 
 /** The first `limit` games, keeping room for a few results; a game in play is never dropped for one. */

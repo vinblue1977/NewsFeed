@@ -2,7 +2,6 @@ import json
 import threading
 from datetime import UTC, datetime
 from typing import Any
-from xml.sax.saxutils import escape
 
 import pytest
 
@@ -220,73 +219,108 @@ def test_parse_tennis_rejects_bad_input(body: bytes) -> None:
         parse_tennis(body)
 
 
-CRICKET = b"""<?xml version="1.0" encoding="UTF-8" ?>
-<rss version="2.0"><channel><title>Live Scores</title>
-<item><title>Team A 204/10 &amp;  410/10  v Team B 325/10 &amp;  50/2 *</title>
-<link>http://www.example.com/match/1.html?CMP=OTC-RSS </link><guid>http://www.example.com/match/1.html</guid></item>
-<item><title>Team C 348/10  v Team D 133/10</title><link>javascript:alert(1)</link></item>
-<item><title></title><link>http://www.example.com/match/3.html</link></item>
-</channel></rss>"""
+def side(name: str, home: bool, score: str = "") -> dict[str, Any]:
+    return {"displayName": name, "homeAway": "home" if home else "away", "score": score}
 
 
-def test_parse_cricket_reads_score_lines() -> None:
-    a, b = parse_cricket(CRICKET)
-    assert a == {
-        "id": "http://www.example.com/match/1.html",
-        "line": "Team A 204/10 & 410/10 v Team B 325/10 & 50/2 *",
-        "live": True,
-        "url": "http://www.example.com/match/1.html?CMP=OTC-RSS",
+def fixture(
+    mid: str,
+    status: str = "pre",
+    cls: str = "1",
+    date: str = "2026-11-13T10:00:00Z",
+    scores_: tuple[str, str] = ("", ""),
+    teams: tuple[str, str] = ("", ""),
+) -> dict[str, Any]:
+    home, away = teams[0] or f"Home {mid}", teams[1] or f"Away {mid}"
+    return {
+        "id": mid,
+        "date": date,
+        "status": status,
+        "link": f"https://example.com/match/{mid}",
+        "class": {"internationalClassId": cls},
+        "competitors": [side(away, False, scores_[1]), side(home, True, scores_[0])],
     }
-    assert b["line"] == "Team C 348/10 v Team D 133/10" and b["live"] is False and b["url"] is None
-    assert b["id"].startswith("cricket-") and "348" not in b["id"]  # no usable guid or link: an id from the team names
 
 
-def test_parse_cricket_id_stays_the_same_when_the_score_changes() -> None:
-    def one(score: str, guid: str = "<guid>http://www.example.com/match/9.html</guid>") -> dict[str, Any]:
-        body = f"<rss><channel><item><title>Team A {score} v Team B 3/0</title>{guid}</item></channel></rss>"
-        return parse_cricket(body.encode())[0]
-
-    assert one("10/1")["id"] == one("250/4")["id"] == "http://www.example.com/match/9.html"
-    link_only = "<link>http://www.example.com/match/9.html</link>"
-    assert one("10/1", link_only)["id"] == one("250/4", link_only)["id"] == "http://www.example.com/match/9.html"
+def cricket_doc(*events: dict[str, Any]) -> bytes:
+    return json.dumps({"sports": [{"leagues": [{"events": list(events)}]}]}).encode()
 
 
-def _cricket(*titles: str) -> list[dict[str, Any]]:
-    items = "".join(f"<item><title>{escape(t)}</title></item>" for t in titles)
-    return parse_cricket(f"<rss><channel>{items}</channel></rss>".encode())
+def _cricket(*events: dict[str, Any]) -> list[dict[str, Any]]:
+    return parse_cricket(cricket_doc(*events), NOW)
 
 
-def test_cricket_id_without_guid_or_link_does_not_change_with_the_score_or_the_feed_order() -> None:
-    a1 = _cricket("Team A 10/1 v Team B 3/0")[0]["id"]
-    a2 = _cricket("Team A 250/4 & 12/0 v Team B 399/10*")[0]["id"]
-    assert a1 == a2
-    reordered = _cricket("Team C 1/0 v Team D 2/0", "Team E 5/1 v Team F 6/0", "Team A 99/2* v Team B 3/0")
-    assert reordered[2]["id"] == a1 and len({m["id"] for m in reordered}) == 3  # other matches get other ids
+@pytest.mark.parametrize("cls", ["1", "2", "3", "8", "9", "10"])
+def test_every_kind_of_official_international_is_kept(cls: str) -> None:
+    assert [m["id"] for m in _cricket(fixture("1", cls=cls))] == ["cricket-1"]
 
 
-def test_cricket_ids_stay_distinct_when_the_same_teams_play_twice_or_the_line_has_no_names() -> None:
-    twice = _cricket("Team A 1/0 v Team B 2/0", "Team A 150/3 v Team B 90/1")
-    assert twice[0]["id"] != twice[1]["id"] and twice[1]["id"].endswith("-2")
-    (numbers_only,) = _cricket("12/3 & 45/6*")
-    assert numbers_only["id"] == "cricket-pos0"
+@pytest.mark.parametrize("cls", ["0", "15", ""])
+def test_domestic_franchise_and_youth_cricket_is_left_out(cls: str) -> None:
+    assert [m["id"] for m in _cricket(fixture("1", cls=cls), fixture("2"))] == ["cricket-2"]
 
 
-def test_parse_cricket_is_capped() -> None:
-    items = "".join(f"<item><title>Team {i} 1/0 v Other 2/0</title></item>" for i in range(30))
-    assert len(parse_cricket(f"<rss><channel>{items}</channel></rss>".encode())) == scores.MAX_PER_SPORT
+def test_parse_cricket_writes_a_score_line_home_side_first() -> None:
+    (m,) = _cricket(fixture("1", "in", scores_=("181/6 (52.6 ov)", ""), teams=("North", "South")))
+    assert m == {
+        "id": "cricket-1",
+        "line": "North 181/6 * v South",
+        "live": True,
+        "over": False,
+        "url": "https://example.com/match/1",
+        "state": "live",
+        "start": "2026-11-13T10:00:00Z",
+    }
+
+
+@pytest.mark.parametrize(
+    ("given", "line"),
+    [
+        (("157/9", "159/5 (17.3/20 ov, target 158)"), "A 157/9 v B 159/5 *"),
+        (("247", "8/0 (4 ov)"), "A 247 v B 8/0 *"),
+        (("257 (48 ov)", "12/1 (3/50 ov, target 258)"), "A 257 v B 12/1 *"),
+        (("290 & 429/9d (154 ov) (f/o)", "503"), "A 290 & 429/9d * v B 503"),
+        (("100", "90"), "A 100 v B 90"),  # nothing says who is batting
+    ],
+)
+def test_the_side_batting_is_starred_while_play_goes_on(given: tuple[str, str], line: str) -> None:
+    assert _cricket(fixture("1", "in", scores_=given, teams=("A", "B")))[0]["line"] == line
+
+
+def test_a_finished_match_is_over_and_has_no_star() -> None:
+    (m,) = _cricket(fixture("1", "post", scores_=("157/9", "159/5 (17.3/20 ov)"), teams=("A", "B")))
+    assert (m["live"], m["over"], m["line"]) == (False, True, "A 157/9 v B 159/5")
+
+
+def test_a_match_espn_calls_in_before_its_start_is_upcoming() -> None:
+    before, after = _cricket(fixture("1", "in", date="2026-11-13T23:00:00Z"), fixture("2", "in", date="2026-11-13T14:00:00Z"))
+    assert (before["live"], before["over"], after["live"]) == (False, False, True)
+
+
+def test_one_malformed_cricket_match_is_skipped() -> None:
+    assert [m["id"] for m in _cricket({**fixture("1"), "competitors": []}, fixture("2"))] == ["cricket-2"]
+
+
+def test_no_cricket_today_is_not_an_error() -> None:
+    assert _cricket() == [] and parse_cricket(b'{"sports": []}', NOW) == []
 
 
 @pytest.mark.parametrize(
     "body",
     [
-        b"not xml",
-        b'<!DOCTYPE rss [<!ENTITY x "y">]><rss><channel><item><title>&x;</title></item></channel></rss>',
-        "<?xml version='1.0' encoding='UTF-16'?><rss/>".encode("utf-16"),
+        b"garbage",
+        b"[]",
+        b'{"sports": [1]}',
+        cricket_doc({"id": "1"}),
+        cricket_doc({**fixture("1"), "competitors": None}),
     ],
 )
-def test_parse_cricket_refuses_unsafe_or_broken_xml(body: bytes) -> None:
+def test_parse_cricket_refuses_an_unusable_payload(body: bytes) -> None:
     with pytest.raises(ScoresError):
-        parse_cricket(body)
+        parse_cricket(body, NOW)
+
+
+CRICKET = cricket_doc(fixture("1", "in"), fixture("2"))
 
 
 def make_getter(answers: dict[str, bytes | Exception]) -> Any:
@@ -301,10 +335,10 @@ def make_getter(answers: dict[str, bytes | Exception]) -> Any:
     return get
 
 
-GOOD = {
+GOOD: dict[str, bytes | Exception] = {
     "nfl": nfl_doc(game("1", "post", "2026-11-13T01:15Z")),
     "atp": tennis_doc(match("7", "post", "2026-11-07T10:00Z")),
-    "livescores": CRICKET,
+    "sport=cricket": CRICKET,
 }
 
 
@@ -354,7 +388,7 @@ def test_a_stalled_request_times_out_instead_of_hanging(monkeypatch: pytest.Monk
         if "atp" in url:
             release.wait(5)
             return b""
-        return GOOD["livescores"] if "livescores" in url else GOOD["nfl"]
+        return GOOD["sport=cricket"] if "sport=cricket" in url else GOOD["nfl"]
 
     doc = build_scores(getter=get, now=NOW)
     release.set()
@@ -366,12 +400,12 @@ def test_default_getter_uses_the_right_accept_and_a_short_deadline(monkeypatch: 
 
     def fake_fetch(url: str, **kw: Any) -> bytes:
         calls.append((url, kw))
-        return CRICKET if "livescores" in url else nfl_doc()
+        return CRICKET if "sport=cricket" in url else nfl_doc()
 
     monkeypatch.setattr(scores, "fetch", fake_fetch)
     build_scores(now=NOW)
-    assert len(calls) == 4
-    assert sorted(kw["accept"] for _, kw in calls) == sorted([*[scores.JSON_ACCEPT] * 3, scores.XML_ACCEPT])
+    assert len(calls) == 5  # NFL, tennis and three days of cricket
+    assert {kw["accept"] for _, kw in calls} == {scores.JSON_ACCEPT}
     assert all(kw["deadline_seconds"] == scores.DEADLINE_SECONDS for _, kw in calls)
 
 
@@ -404,31 +438,35 @@ def test_parse_nfl_gives_a_game_not_in_play_only_its_summary() -> None:
     )
 
 
-def results(*events: tuple[str, str]) -> bytes:
-    listed = [{"id": i, "status": status} for i, status in events]
-    return json.dumps({"sports": [{"leagues": [{"events": listed}]}]}).encode()
+def test_cricket_reads_yesterday_today_and_tomorrow_as_one_ordered_list() -> None:
+    test_match = fixture("test", "in", date="2026-11-12T00:00:00Z")
+    answers = {
+        **GOOD,
+        "dates=20261112": cricket_doc(fixture("old", "post", date="2026-11-12T09:00:00Z"), test_match),
+        "dates=20261113": cricket_doc(test_match, fixture("tonight", date="2026-11-13T18:00:00Z")),
+        "dates=20261114": cricket_doc(fixture("next", date="2026-11-14T09:00:00Z")),
+    }
+    del answers["sport=cricket"]
+    entries = build_scores(getter=make_getter(answers), now=NOW)["cricket"]["entries"]
+    assert [m["id"] for m in entries] == [f"cricket-{i}" for i in ("test", "tonight", "next", "old")]
+    assert all(set(m) == {"id", "line", "live", "over", "url"} for m in entries)
 
 
-CHASED = b"""<rss><channel>
-<item><title>New Zealand Women 163/5 * v Bangladesh Women 162/10 </title>
-<guid>http://www.cricinfo.com/ci/engine/match/1539526.html</guid></item>
-<item><title>Team A 200 v Team B 250/3 *</title>
-<link>http://www.cricinfo.com/ci/engine/match/2.html?CMP=x</link></item>
-</channel></rss>"""
+def test_another_day_that_cannot_be_read_only_leaves_its_matches_out() -> None:
+    answers = {"dates=20261112": FeedError("down"), "dates=20261114": b"garbage", **GOOD}
+    doc = build_scores(getter=make_getter(answers), now=NOW)
+    assert doc["cricket"]["ok"] is True and len(doc["cricket"]["entries"]) == 2
 
 
-def test_a_cricket_match_espn_calls_over_is_not_live() -> None:
-    answers = {**GOOD, "livescores": CHASED, "header": results(("1539526", "post"), ("2", "in"))}
-    done, test_match = build_scores(getter=make_getter(answers), now=NOW)["cricket"]["entries"]
-    assert done["live"] is False and done["over"] is True and done["line"] == "New Zealand Women 163/5 v Bangladesh Women 162/10"
-    assert test_match["live"] is True and test_match["line"].endswith("*")  # ahead on first innings, still being played
+def test_cricket_is_unread_when_today_cannot_be_read() -> None:
+    doc = build_scores(getter=make_getter({"dates=20261113": FeedError("down"), **GOOD}), now=NOW)
+    assert doc["cricket"] == {"ok": False, "entries": []}
 
 
-@pytest.mark.parametrize("header", [FeedError("down"), b"garbage", b'{"sports": [1]}'])
-def test_unreadable_cricket_results_leave_the_feed_as_it_is(header: bytes | Exception) -> None:
-    doc = build_scores(getter=make_getter({**GOOD, "livescores": CHASED, "header": header}), now=NOW)
-    assert doc["cricket"]["ok"] is True
-    assert [m["live"] for m in doc["cricket"]["entries"]] == [True, True]
+def test_many_internationals_are_all_kept() -> None:
+    many = cricket_doc(*(fixture(str(i), cls="10") for i in range(40)))
+    doc = build_scores(getter=make_getter({**GOOD, "sport=cricket": many}), now=NOW)
+    assert len(doc["cricket"]["entries"]) == 40
 
 
 def week(season_type: int, number: int, *events: dict[str, Any]) -> bytes:
@@ -448,7 +486,7 @@ def week(season_type: int, number: int, *events: dict[str, Any]) -> bytes:
 
 def nfl_ids(answers: dict[str, bytes | Exception]) -> list[str]:
     doc = build_scores(
-        getter=make_getter({**answers, "atp": GOOD["atp"], "livescores": CRICKET}), now=NOW
+        getter=make_getter({**answers, "atp": GOOD["atp"], "sport=cricket": CRICKET}), now=NOW
     )  # the first key in the URL wins
     assert doc["nfl"]["ok"] is True
     return [g["id"] for g in doc["nfl"]["entries"]]
@@ -482,23 +520,6 @@ def test_no_next_week_after_the_last_one_in_the_calendar() -> None:
     assert nfl_ids({"seasontype": week(2, 17, NEXT), "nfl": week(3, 1, DONE)}) == ["done"]
 
 
-def test_a_finished_match_stays_finished_after_espn_stops_listing_it() -> None:
-    answers = {**GOOD, "livescores": CHASED}
-    first = build_scores(getter=make_getter({**answers, "header": results(("1539526", "post"))}), now=NOW)
-    later = build_scores(getter=make_getter({**answers, "header": results()}), now=NOW, previous=json.loads(json.dumps(first)))
-    assert [m["live"] for m in later["cricket"]["entries"]] == [False, True]
-    assert later["cricketOver"] == ["1539526"]
-    # a run that cannot read the RSS forgets nothing; a match the RSS has dropped is forgotten
-    no_rss = build_scores(getter=make_getter({**GOOD, "livescores": FeedError("down")}), now=NOW, previous=later)
-    assert no_rss["cricketOver"] == ["1539526"]
-    assert build_scores(getter=make_getter(GOOD), now=NOW, previous=later)["cricketOver"] == []
-
-
-@pytest.mark.parametrize("previous", [None, [], {}, {"cricketOver": "1"}, {"cricketOver": [1]}])
-def test_an_unusable_previous_document_is_ignored(previous: Any) -> None:
-    assert build_scores(getter=make_getter(GOOD), now=NOW, previous=previous)["cricketOver"] == []
-
-
 def test_a_full_week_of_results_and_a_full_week_to_come_are_both_kept() -> None:
     done = [game(f"d{n}", "post", "2026-12-20T18:00Z") for n in range(16)]
     coming = [game(f"c{n}", "pre", "2027-01-03T18:00Z") for n in range(16)]
@@ -508,7 +529,7 @@ def test_a_full_week_of_results_and_a_full_week_to_come_are_both_kept() -> None:
 def test_the_next_week_does_not_wait_for_a_stalled_feed_of_another_sport(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(scores, "WAIT_SECONDS", 0.3)
     release = threading.Event()
-    plain = make_getter({"week=18": week(2, 18, NEXT), "nfl": week(2, 17, DONE), "livescores": CRICKET})
+    plain = make_getter({"week=18": week(2, 18, NEXT), "nfl": week(2, 17, DONE), "sport=cricket": CRICKET})
 
     def get(url: str, accept: str) -> bytes:
         if "atp" in url:
