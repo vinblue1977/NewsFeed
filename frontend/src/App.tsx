@@ -24,7 +24,7 @@ import { MAX_MUTED, MAX_MUTED_CHARS, MIN_MUTED_CHARS, withMutedWord, withoutMute
 import { loadSettings, MAX_TEAM_CHARS, MAX_TEAMS, saveSettings, type Settings, shownCount, sourceNames, toggled, WATCH_KEY, withoutSources, withTeam } from './settings';
 import type { Feed, Item } from './types';
 import { teamSchedules, type Schedule, type TeamSchedule } from './schedule';
-import { cricketUpcoming, type CricketMatch, type Game, hasScores, type LiveCard, type Match, type ScoreView, scoresFor, type Scores, teamCards, teamMatcher, teamSuggestions } from './scores';
+import { cricketUpcoming, type CricketMatch, type Game, hasScores, keepStar, type LiveCard, type Match, type ScoreView, scoresFor, type Scores, teamCards, teamMatcher, teamSuggestions } from './scores';
 import { warmPictures } from './pictures';
 import { degrees, headline, hourBars, isFresh, tip, type Weather } from './weather';
 
@@ -487,7 +487,7 @@ function MatchRow({ m }: { m: Match }) {
 }
 
 function CricketRow({ c }: { c: CricketMatch }) {
-  const body = <><div class="ln">{c.line}</div>{c.live ? <div class="st live"><b>LIVE</b></div> : cricketUpcoming(c) && <div class="st"><span>Upcoming</span></div>}</>;
+  const body = <><div class="ln">{keepStar(c.line)}</div>{c.live ? <div class="st live"><b>LIVE</b></div> : cricketUpcoming(c) && <div class="st"><span>Upcoming</span></div>}</>;
   return c.url ? <a class="g" href={c.url} {...EXTERNAL}>{body}</a> : <div class="g">{body}</div>;
 }
 
@@ -503,7 +503,7 @@ function LiveStrip({ title, cards }: { title: string; cards: LiveCard[] }) {
             <>
               <div class="top"><span>{c.sport}</span>{c.state === 'live' && <i>Live</i>}</div>
               {c.rows.map((r, i) => <div class="r" key={i}><span>{r.name}</span><b>{r.score}</b></div>)}
-              {c.line && <div class="cl">{c.line}</div>}
+              {c.line && <div class="cl">{keepStar(c.line)}</div>}
               {c.note && <div class="sub">{c.note}</div>}
             </>
           );

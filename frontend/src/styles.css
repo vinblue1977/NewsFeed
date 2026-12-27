@@ -247,13 +247,14 @@ img.pic, img.thumb { filter: brightness(.92); border: 1px solid rgb(255 255 255 
 .sc { margin: 0 16px 10px; background: var(--card-bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .sc > * + * { border-top: 1px solid var(--line); }
 .g { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; min-height: 44px; color: inherit; text-decoration: none; }
-.g .teams { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.g .teams > div { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; }
-.g .teams span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g .teams { flex: 1; min-width: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }  /* padding: not the settings .teams below */
+.g .teams > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 15px; }
+.g .teams span { min-width: 0; overflow-wrap: break-word; }  /* a long name wraps; the score beside it never does */
 .g .ln { flex: 1; min-width: 0; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
-.g .teams b { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.g .teams b { flex: none; white-space: nowrap; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
 .g .teams .win span, .g .teams .win b { font-weight: 700; color: var(--fg); }
 .g .st { flex: none; width: 96px; text-align: right; font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; align-items: flex-end; }
+@media (max-width: 360px) { .g .st { width: 64px; } }  /* the narrowest iPhones: leave the names room beside five sets */
 .g .st.live b { color: #ff6b6b; letter-spacing: .6px; font-size: 11px; }
 
 .grp .cnt { margin-left: auto; font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
@@ -268,7 +269,7 @@ img.pic, img.thumb { filter: brightness(.92); border: 1px solid rgb(255 255 255 
 .lc .top i::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #ff6b6b; }
 .lc .r { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
 .lc .r span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lc .r b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lc .r b { flex: none; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
 .lc .cl { font-size: 14px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .lc .sub { font-size: 12px; color: var(--muted); }
 .teams { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }

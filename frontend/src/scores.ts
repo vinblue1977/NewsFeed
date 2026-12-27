@@ -194,6 +194,9 @@ export function liveNow(scores: Scores | undefined, now: Date): LiveCard[] {
   return cards;
 }
 
+/** A cricket line for display: the '*' of the side now batting never wraps onto a line of its own. */
+export const keepStar = (line: string): string => line.replace(/ +\*/g, '\u00a0*');
+
 /** A "Team v Team" line with no score (a number standing on its own, so "U19" does not count) and no star is a fixture that has not started. */
 export const cricketUpcoming = (c: CricketMatch): boolean => !c.live && !c.over && / v /.test(c.line) && !/(^|\s)\d+(\/\d+)?(\s|$)/.test(c.line);
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byState, cricketUpcoming, hasScores, isFresh, liveNow, parseScores, scoresFor, teamCards, teamMatcher, teamSuggestions } from './scores';
+import { byState, cricketUpcoming, hasScores, isFresh, liveNow, parseScores, scoresFor, teamCards, teamMatcher, teamSuggestions, keepStar } from './scores';
 
 const doc = {
   generated: '2026-11-15T19:00:00+00:00',
@@ -186,5 +186,12 @@ describe('the cricket cap', () => {
     const entries = Array.from({ length: 40 }, (_, i) => ({ id: `${i}`, line: `A${i} v B${i}` }));
     const s = parseScores({ generated: '2026-11-15T19:00:00Z', cricket: { ok: true, entries } });
     expect(scoresFor(s, 'cricket', new Date('2026-11-15T19:10:00Z'))?.cricket).toHaveLength(40);
+  });
+});
+
+describe('keepStar', () => {
+  it('holds the batting star on to its score', () => {
+    expect(keepStar('Northland 247/10 v Southland 8 *')).toBe('Northland 247/10 v Southland 8\u00a0*');
+    expect(keepStar('Northland 45/2* v Southland')).toBe('Northland 45/2* v Southland');
   });
 });

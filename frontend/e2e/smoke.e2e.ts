@@ -154,3 +154,13 @@ for (const [from, chipName, path, rowName, width] of [
     await expectInRow(row, chip);
   });
 }
+
+for (const width of [390, 320]) {
+  test(`set scores stay on one line beside a long name at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 664 });
+    await page.goto('/#/sports');
+    const scores = page.locator('.g .teams b', { hasText: '7 6 7 6 7' });
+    await expect(scores).toBeVisible();
+    expect((await scores.boundingBox())?.height, 'the set scores wrapped').toBeLessThan(30);  // one 15px line
+  });
+}

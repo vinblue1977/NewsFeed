@@ -81,7 +81,7 @@ const data: Record<string, unknown> = {
     generated: ago(0.05),
     nfl: { ok: true, entries: [game('g1', 'live', ago(1)), game('g2', 'pre', ahead(4))] },
     cricket: { ok: true, entries: [{ id: 'm1', line: 'Northland 180/4 v Southland 120/2', live: true, url: 'https://scores.example.com/match' }] },
-    tennis: { ok: true, entries: [{ id: 't1', state: 'final', detail: 'Final', start: ago(3), tournament: 'Sample Open', players: [{ name: 'A. Sample', sets: [6, 3, 6], winner: true }, { name: 'B. Example', sets: [4, 6, 2] }] }] },
+    tennis: { ok: true, entries: [{ id: 't1', state: 'final', detail: 'Final', start: ago(3), tournament: 'Sample Open', players: [{ name: 'Alexander Sampleton Examplehurst', sets: [7, 6, 7, 6, 7], winner: true }, { name: 'B. Example', sets: [6, 7, 6, 7, 5] }] }] },
   },
   'schedule.json': {
     generated: ago(1), partial_weeks: [],
