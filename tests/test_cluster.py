@@ -640,3 +640,20 @@ def test_soft_tab_only_and_candidacy_stories_are_not_merged_by_text(extra: dict[
 def test_two_stories_of_one_tab_merge_by_text() -> None:
     first = mk("a", FIRST, "CBS", T.format("12"), SALE, topic="sports")
     assert merged(first, mk("b", SECOND, "PBS", T.format("11"), SALE, topic="sports"))
+
+
+def _many(extra: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`extra` in a feed big enough for word rarity to count, padded with unrelated stories."""
+    filler = [mk(f"f{n}", f"alpha{n} bravo{n} delta{n}", "F", T.format("08")) for n in range(MIN_FEED)]
+    return [*extra, *filler]
+
+
+def test_one_anniversary_told_two_ways_is_one_story() -> None:
+    items = _many(
+        [
+            mk("a", "Millions celebrate the start of the 60th anniversary of Harvestfest", "A", T.format("12"), topic="world"),
+            mk("b", "Harvestfest marks 60 years as cities host public celebrations", "B", T.format("11")),
+        ]
+    )
+    cluster_items(items)
+    assert items[0]["cluster"] == items[1]["cluster"]

@@ -108,7 +108,7 @@ _MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?"
 # Titles that are never a story: a site's daily roundup, an obituary listing, a game's schedule page, a live-stream page.
 NOISE_TITLE = re.compile(
     r"^[\w .'’&-]{2,30} Daily: " + _MONTH + r" \d{1,2}, \d{4}\b"  # "9to5Mac Daily: December 11, 2026 – ..."
-    r"|\bObituary(?: \(\d{4} ?- ?\d{4}\))? - [^-]+, [A-Z]{2}$"  # "Lois Starkey Obituary - Arlington Heights, IL"
+    r"|\bObituary(?: \(\d{4} ?- ?\d{4}\))? [-|] [^-|]+, [A-Z]{2}$"  # "Lois Starkey Obituary - Arlington Heights, IL" (or "|")
     r"|\svs\.? .+ - " + _MONTH + r" \d{1,2}, \d{4}$"  # "Grayslake Central vs Buffalo Grove Girls Basketball - Nov 21, 2026"
     r"|^LIVE: [\w ]+ Live$"  # "LIVE: ABC News Live", the channel's stream
     # clickbait openers that say nothing about the story: "You'll Never Guess Why ...", "You Won't Believe ..." (any case, with or

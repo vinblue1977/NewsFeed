@@ -117,6 +117,7 @@ def test_news_with_shopping_words_passes(title: str) -> None:
     [
         ("9to5Mac Daily: December 11, 2026 – HomeView software update", "https://9to5mac.com/2026/12/11/daily-december-11-2026/"),
         ("Lois Starkey Obituary - Arlington Heights, IL", "https://news.google.com/rss/articles/x"),
+        ("Sam Example Obituary (1941-2026) | Springfield, IL", "https://news.google.com/rss/articles/x"),
         ("John Powell Obituary (1945 - 2026) - Mount Prospect, IL", "https://news.google.com/rss/articles/x"),
         ("Grayslake Central vs Buffalo Grove Girls Basketball - Nov 21, 2026", "https://news.google.com/rss/articles/x"),
         ("LIVE: ABC News Live", "https://abcnews.com/video/41463246/"),

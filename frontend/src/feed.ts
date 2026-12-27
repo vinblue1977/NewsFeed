@@ -140,6 +140,12 @@ export interface Story {
   ai?: true;  // a Technology story about AI: its lead headline, or any headline in its cluster, is (set by `stories`; the AI chip lists these)
 }
 
+/** The topic a story is labelled with: its cluster's (what most of the articles are filed under), not the lead article's, which
+ * can be the odd one out (a CNBC article leading a US story). */
+export function storyTopic(s: Story): Topic {
+  return s.cluster?.topic ?? s.item.topic;
+}
+
 /** The distinct sources among a cluster's members, the lead item's source first. */
 function outletsOf(lead: Item, members: Item[]): string[] {
   return [...new Set([lead.source, ...members.map((m) => m.source)])];
@@ -354,6 +360,8 @@ const STOPWORDS = new Set(('a an and are as at be been but by can could did do d
 const SAME_OWN = 2;  // ...at least this many of them not stock news words, so "Supreme Court rules" alone is no match
 const STOCK = new Set('supreme court rule judge president donald trump biden white house senate congress police man woman dead death kill shooting chicago year first'.split(' '));
 
+const CALENDAR = new Set('christma eve day holiday week weekend killed kill'.split(' '));  // too common to name a subject
+
 /** The distinctive words of a headline (the same rule as the ingest's clustering). */
 function words(title: string): Set<string> {
   const out = new Set<string>();
@@ -369,6 +377,7 @@ function words(title: string): Set<string> {
  * leaves a story to its topic tab, while a miss repeats it on the page. */
 export interface Seen {
   has(s: Story): boolean;
+  near(s: Story): boolean;  // same subject, a looser test than `has`: the briefing is only five stories
   add(s: Story): void;
 }
 
@@ -384,9 +393,15 @@ export function seenStories(feed?: Feed): Seen {
     const shared = [...a].filter((w) => b.has(w));
     return shared.length >= SAME_SHARED && shared.length >= SAME_CONTAINED * Math.min(a.size, b.size) && shared.filter((w) => !STOCK.has(w)).length >= SAME_OWN;
   };
+  const names = (w: string) => !STOCK.has(w) && !CALENDAR.has(w) && !/^\d+$/.test(w);
+  const subject = (a: Set<string>, b: Set<string>) => [...a].filter((w) => b.has(w) && names(w)).length >= SAME_OWN;
+  const matches = (s: Story, test: typeof alike) => headlinesOf(s).some((a) => headlines.some((b) => test(a, b)));
   return {
     has(s) {
-      return ids.has(s.item.id) || headlinesOf(s).some((a) => headlines.some((b) => alike(a, b)));
+      return ids.has(s.item.id) || matches(s, alike);
+    },
+    near(s) {
+      return matches(s, subject);
     },
     add(s) {
       ids.add(s.item.id);
@@ -397,7 +412,8 @@ export function seenStories(feed?: Feed): Seen {
 
 /** The daily briefing: up to `size` stories from the last day. The hottest story of each topic (see `heat`) is chosen first (so
  *  it is not all one topic), then the hottest of what is left; the result is listed hottest first.
- *  A story like one already in `seen` is passed over, and the chosen ones are added to it. */
+ *  A story like one already in `seen`, or on the same subject (two distinctive headline words in common), is passed over,
+ *  and the chosen ones are added to it. */
 export function briefing(list: Story[], now: Date, size = 5, seen: Seen = seenStories()): Story[] {
   const best = byHeat(now);
   const ranked = [...recentOnly(list, now)].sort(best);
@@ -405,9 +421,9 @@ export function briefing(list: Story[], now: Date, size = 5, seen: Seen = seenSt
   const topics = new Set<Topic>();
   for (const onePerTopic of [true, false]) {
     for (const s of ranked) {
-      if (picked.length >= size || (onePerTopic && topics.has(s.item.topic)) || seen.has(s)) continue;
+      if (picked.length >= size || (onePerTopic && topics.has(storyTopic(s))) || seen.has(s) || seen.near(s)) continue;
       picked.push(s);
-      topics.add(s.item.topic);
+      topics.add(storyTopic(s));
       seen.add(s);
     }
   }

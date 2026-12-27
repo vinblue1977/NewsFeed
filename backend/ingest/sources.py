@@ -271,7 +271,8 @@ SOURCES: tuple[Source, ...] = (
     Source(
         "nfl-com", "NFL.com", "https://www.nfl.com/sitemap-fast-changing.xml", "sports", "nfl", headline_only=True, sitemap=True
     ),
-    _s("espn-nfl", "ESPN", "https://www.espn.com/espn/rss/nfl/news", "sports", "nfl"),
+    # /futbol-americano/ is ESPN Deportes: its stories are in Spanish
+    _s("espn-nfl", "ESPN", "https://www.espn.com/espn/rss/nfl/news", "sports", "nfl", skip_path=r"^/futbol-americano/"),
     _s("cricinfo", "ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports", "cricket"),
     # /tenis/ is ESPN Deportes: its stories are in Spanish
     _s(
@@ -283,7 +284,16 @@ SOURCES: tuple[Source, ...] = (
         skip_path=r"^/tenis/",
         skip_title=r"(?i)\bpickleball\b",
     ),
-    _s("guardian-tennis", "The Guardian", "https://www.theguardian.com/sport/tennis/rss", "sports", "tennis"),
+    # The tennis feed also carries all-sport galleries and year-end roundups
+    _s(
+        "guardian-tennis",
+        "The Guardian",
+        "https://www.theguardian.com/sport/tennis/rss",
+        "sports",
+        "tennis",
+        skip_path=r"^/sport/gallery/",
+        skip_title=r"(?i)\bsports? time capsule\b|\bsporting (?:moments|highlights)\b",
+    ),
     # Entertainment (the Showbiz tab: bollywood, south, hollywood)
     _s("bollywoodhungama", "Bollywood Hungama", "https://www.bollywoodhungama.com/rss/news.xml", "entertainment", "bollywood"),
     _s(

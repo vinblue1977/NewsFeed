@@ -11,7 +11,7 @@ import { teamTheme, THEME_VARS, themeVars } from './theme';
 import { followGroups, followLabel, keywordKey, MAX_FOLLOWS, parseFollow, toggleFollow, topicKey } from './follow';
 import { needAttention, sourceHealth } from './health';
 import { externalAttrs, isStandalone, linkAttrs } from './links';
-import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, chipFor, FILM_ORDER, justIn, SUB_CHIPS, seenStories, uniqueStories, SPORTS_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, leadPicture, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, coverageHeading, timeAgo, TOPICS, topicLabel, topStory, viewStories } from './feed';
+import { badgeColor, BREAKING_STEP_MS, byBreaking, coverage, chipFor, FILM_ORDER, justIn, SUB_CHIPS, seenStories, uniqueStories, SPORTS_ORDER, forYou, imageSrc, inOrder, initial, isStale, itemLink, leadOf, leadPicture, outletsLine, timeBuckets, parseRoute, safeUrl, SECTION_TOPICS, sectionLabel, orderedKeys, movedKey, shouldRetryStale, splitRecent, stories, storyLink, sportSections, mixSources, subtopicOf, teamStories, subtopicLabel, subtopicRoute, subtopicsOf, storyPage, coverageHeading, timeAgo, TOPICS, topicLabel, storyTopic, topStory, viewStories } from './feed';
 import { dayKey, loadRead, markRead } from './briefing';
 import { dividerAt, dividerLabel, loadCard, loadLastVisit, MIN_GAP_MS, openCard, saveCard, saveVisit, sinceLabel, sinceWhen } from './visit';
 import type { HomeView, Route, Section, Story } from './feed';
@@ -133,7 +133,7 @@ function StoryRow({ s, now, hideTopic, placeholder }: { s: Story; now: Date; hid
       <div class="t">
         {s.sources > 1 && s.outlets && s.outlets.length > 1
           ? <Outlets outlets={s.outlets} total={s.sources} />
-          : <Source name={s.item.source} when={s.sources > 1 ? '' : timeAgo(s.item.published, now)} extra={hideTopic ? undefined : topicLabel(s.item.topic)} />}
+          : <Source name={s.item.source} when={s.sources > 1 ? '' : timeAgo(s.item.published, now)} extra={hideTopic ? undefined : topicLabel(storyTopic(s))} />}
         <h3>{s.item.title}</h3>
         {s.sources > 1 && (
           <div class="cl"><span class="pill">{s.sources} outlets</span><span class="cl-when">{timeAgo(s.item.published, now)}</span></div>
@@ -1293,7 +1293,7 @@ function BriefRows({ stories: list, read, onOpen, now }: { stories: Story[]; rea
           <span class="bn">{n + 1}</span>
           <div class="bt">
             <b>{s.item.title}</b>
-            <small>{[topicLabel(s.item.topic), s.sources > 1 ? `${s.sources} outlets` : s.item.source, timeAgo(s.item.published, now)].join(' · ')}</small>
+            <small>{[topicLabel(storyTopic(s)), s.sources > 1 ? `${s.sources} outlets` : s.item.source, timeAgo(s.item.published, now)].join(' · ')}</small>
           </div>
         </a>
       ))}
