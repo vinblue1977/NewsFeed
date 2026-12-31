@@ -506,12 +506,11 @@ function withoutTop(list: Story[], top: Story | undefined): Story[] {
   return list.filter((s) => s.item.id !== top?.item.id && !(top?.cluster && s.cluster?.id === top.cluster.id));
 }
 
-/** The For You sections, in order. A section is a topic, or one sub-topic of a topic (US Politics); a topic's own section leaves out
- * a sub-topic that has a section of its own (`except`, owned by the section `exceptBy`), so no story shows twice (with no `exceptBy`, the sub-topic is always left out: its stories live in their own chip view); when that section is hidden the
- * stories fall back into the topic's own section instead of disappearing. */
-export interface SectionDef { key: string; topic: Topic; color: string; label?: string; sub?: string; except?: string; exceptBy?: string; exceptAi?: boolean; route?: string; view?: HomeView }
+/** The For You sections, in order. A section is a topic, or one sub-topic of a topic (US Politics); a topic's own section always leaves
+ * out its `except` sub-topic, which has its own section or chip view, so hiding that section hides those stories. */
+export interface SectionDef { key: string; topic: Topic; color: string; label?: string; sub?: string; except?: string; exceptAi?: boolean; route?: string; view?: HomeView }
 export const SECTION_TOPICS: SectionDef[] = [
-  { key: 'us', topic: 'us', color: '#5b86c9', except: 'politics', exceptBy: 'us-politics' },
+  { key: 'us', topic: 'us', color: '#5b86c9', except: 'politics' },
   { key: 'us-politics', topic: 'us', color: '#c0392b', label: 'US Politics', sub: 'politics', view: 'politics' },
   { key: 'chicago', topic: 'chicago', color: '#1f8a70', route: '#/discovery/chicago' },
   { key: 'world', topic: 'world', color: '#3fb6a8' },
@@ -587,10 +586,8 @@ export function sections(list: Story[], top: Story | undefined, hidden: string[]
   if (top) seen.add(top);
   const rest = withoutTop(list, top);
   const defs = orderedKeys(order).flatMap((k) => SECTION_TOPICS.filter((d) => d.key === k && !hidden.includes(k)));
-  const shown = new Set(defs.map((d) => d.key));
-  return defs.flatMap(({ key, topic, color, label, sub, except, exceptBy, exceptAi, route, view }) => {
-    const leftOut = except !== undefined && (exceptBy === undefined || shown.has(exceptBy));  // its sub-topic has a section of its own on screen
-    const here = rest.filter((s) => s.item.topic === topic && (sub === undefined || s.item.subtopic === sub) && !(leftOut && s.item.subtopic === except) && !(exceptAi && s.ai));
+  return defs.flatMap(({ key, topic, color, label, sub, except, exceptAi, route, view }) => {
+    const here = rest.filter((s) => s.item.topic === topic && (sub === undefined || s.item.subtopic === sub) && !(except !== undefined && s.item.subtopic === except) && !(exceptAi && s.ai));
     const [lead, ...more] = pickDistinct(here, seen);
     if (!lead) return [];
     const total = sub === undefined && !route ? rest.filter((s) => s.item.topic === topic && !(topic === 'us' && s.item.subtopic === 'politics')).length : here.length;  // Tech's "All" has the left-out sub-topics too; US General has no politics

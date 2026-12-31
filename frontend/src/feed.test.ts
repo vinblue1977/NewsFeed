@@ -302,12 +302,12 @@ describe('pictures and sections', () => {
       expect(orderedKeys(['nope', 'world', 'us', 'world'])).toEqual(['world', 'india', 'tech', 'business', 'us', 'us-politics', 'chicago']);
       expect(orderedKeys(['business', 'us'])).toEqual(['business', 'us', 'us-politics', 'chicago', 'world', 'india', 'tech']);
     });
-    it('puts the politics stories back into US when US Politics is hidden, and leaves them out when it is shown', () => {
-      const us = (hidden: string[]) => sections(list, undefined, hidden).find((s) => s.key === 'us');
-      const rows = (hidden: string[]) => [us(hidden)?.lead, ...(us(hidden)?.more ?? [])].map((x) => x?.item.id).sort();
-      expect(rows([])).toEqual(['u1']);
-      expect(rows(['us-politics'])).toEqual(['p1', 'u1']);  // not lost
-      expect([us([])?.total, us(['us-politics'])?.total]).toEqual([1, 1]);  // "See all" opens US General either way
+    it('leaves the politics stories out of US whether US Politics is shown or hidden', () => {
+      for (const hidden of [[], ['us-politics']]) {
+        const us = sections(list, undefined, hidden).find((s) => s.key === 'us');
+        expect([us?.lead, ...(us?.more ?? [])].map((x) => x?.item.id)).toEqual(['u1']);
+        expect(us?.total).toBe(1);  // the same list "See all" opens (US General)
+      }
       expect(sections(list, undefined, ['us-politics']).map((s) => s.key)).not.toContain('us-politics');
     });
     it('moves a key one place and stops at the ends', () => {
