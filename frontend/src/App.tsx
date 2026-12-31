@@ -168,7 +168,7 @@ function TopicSection({ section, now, onAll, since }: { section: Pick<Section, '
 }
 
 /** A short strip inside another tab: a heading with "See all N", then the newest few stories. Chicago leads the Local tab (the lead
- * prop adds space below it) and US Politics ends the US tab. Hidden when empty. */
+ * prop adds space below it). Hidden when empty. */
 const STRIP_ROWS = 3;
 function Strip({ label, color, list, route, onAll, now, lead }: { label: string; color: string; list: Story[]; route?: string; onAll?: () => void; now: Date; lead?: boolean }) {
   if (list.length === 0) return null;

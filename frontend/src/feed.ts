@@ -1,7 +1,7 @@
 import type { Cluster, Feed, Item, SourceStatus, Topic } from './types';
 import type { CatchCard } from './visit';
 
-/** What the home chips filter by: a topic, everything (`all`), or one of the narrower views in a chip's second row: Politics (the US stories tagged politics), AI and Linux (parts of the Technology topic). */
+/** What the home chips filter by: a topic, everything (`all`), or one of the narrower views in a chip's second row: Politics (the US stories tagged politics), AI and Linux (parts of the Technology topic). `us` as a view is General: the US stories not tagged politics. */
 export type HomeView = Topic | 'all' | 'ai' | 'politics' | 'linux';
 
 export const TOPICS: { id: HomeView; label: string }[] = [
@@ -16,7 +16,7 @@ export const TOPICS: { id: HomeView; label: string }[] = [
 
 /** The second row under a chip: `All` (the chip itself) and its narrower views. */
 export const SUB_CHIPS: Partial<Record<HomeView, { id: HomeView; label: string }[]>> = {
-  us: [{ id: 'us', label: 'All' }, { id: 'politics', label: 'Politics' }],
+  us: [{ id: 'us', label: 'General' }, { id: 'politics', label: 'Politics' }],
   tech: [{ id: 'tech', label: 'All' }, { id: 'ai', label: 'AI' }, { id: 'linux', label: 'Linux' }],
 };
 
@@ -162,13 +162,14 @@ export function isAi(item: Item): boolean {
 
 /** One story per cluster, newest first. The cluster's lead item stands for it; if the lead is missing, the newest member in
  * this topic does. A news tab (not `all`, not local or sports) lists only the clusters that belong to its topic, so a story is
- * in one tab only. Unclustered items stand alone. `us` and `tech` are their whole topic; `politics`, `ai` and `linux` (the
- * second row) are parts of it, and a Linux AI story is in both `ai` and `linux`.
+ * in one tab only. Unclustered items stand alone. `tech` is its whole topic, with `ai` and `linux` (the second row) parts of it,
+ * and a Linux AI story is in both. The US topic is split in two, `us` (General) and `politics`, so no story is in both.
  * `all` is every topic except the tab-only ones (local, sports, entertainment, science), which only their own topic returns. */
 export function stories(feed: Feed, topic: HomeView): Story[] {
   if (topic === 'politics') return collect(feed, 'us').filter((s) => s.item.subtopic === 'politics');
   if (topic === 'ai') return collect(feed, 'tech').filter((s) => s.ai);  // every AI story, Linux ones too
   if (topic === 'linux') return collect(feed, 'tech').filter((s) => s.item.subtopic === 'linux');
+  if (topic === 'us') return collect(feed, 'us').filter((s) => s.item.subtopic !== 'politics');
   return collect(feed, topic);
 }
 
@@ -592,7 +593,7 @@ export function sections(list: Story[], top: Story | undefined, hidden: string[]
     const here = rest.filter((s) => s.item.topic === topic && (sub === undefined || s.item.subtopic === sub) && !(leftOut && s.item.subtopic === except) && !(exceptAi && s.ai));
     const [lead, ...more] = pickDistinct(here, seen);
     if (!lead) return [];
-    const total = sub === undefined && !route ? rest.filter((s) => s.item.topic === topic).length : here.length;  // a chip's "All" has the left-out sub-topics too
+    const total = sub === undefined && !route ? rest.filter((s) => s.item.topic === topic && !(topic === 'us' && s.item.subtopic === 'politics')).length : here.length;  // Tech's "All" has the left-out sub-topics too; US General has no politics
     return [{ key, topic, route, view, label: label ?? topicLabel(topic), color, lead, more, total }];
   });
 }

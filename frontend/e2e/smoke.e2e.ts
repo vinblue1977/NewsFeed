@@ -104,7 +104,7 @@ test('each For you chip renders', async ({ page }) => {
   await page.goto('/');
   const chips = page.getByRole('navigation', { name: 'Topics' });
   for (const [chip, sub, text] of [
-    ['US', 'All', 'invented lighthouse'], ['US', 'Politics', 'mock forum'], ['World', '', 'ferry service'], ['India', '', 'monsoon museum'],
+    ['US', 'General', 'invented lighthouse'], ['US', 'Politics', 'mock forum'], ['World', '', 'ferry service'], ['India', '', 'monsoon museum'],
     ['Tech', 'All', 'pocket gadget'], ['Tech', 'AI', 'imaginary postcards'], ['Tech', 'Linux', 'Kernel tinkerers'], ['Business', '', 'sample retailer'],
   ] as const) {
     await chips.getByRole('button', { name: chip, exact: true }).click();

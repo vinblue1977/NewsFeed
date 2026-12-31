@@ -95,6 +95,16 @@ def test_the_politics_chip_gets_pictures_when_the_us_tab_is_full_of_other_storie
     assert {"p0", "p1", "p2"} <= set(ids)
 
 
+def test_the_general_view_gets_its_own_first_page_when_politics_stories_are_newer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(onscreen, "PAGE", 2)
+    monkeypatch.setattr(onscreen, "SECTION_ROWS", 0)
+    monkeypatch.setattr(onscreen, "SUB_ROWS", 0)
+    politics = [row(f"p{n}", "us", n, "politics") for n in range(1, 4)]
+    plain = [row(f"u{n}", "us", 10 + n) for n in range(2)]
+    ids = on_screen([*politics, *plain], [], NOW)
+    assert {"u0", "u1"} <= set(ids)
+
+
 def test_linux_stories_get_a_page_of_pictures_and_stay_out_of_the_technology_section(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(onscreen, "PAGE", 2)
     monkeypatch.setattr(onscreen, "SUB_ROWS", 0)
