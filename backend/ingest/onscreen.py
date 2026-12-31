@@ -140,9 +140,11 @@ def on_screen(items: list[dict[str, Any]], clusters: list[dict[str, Any]], now: 
         subs = dict.fromkeys(i.get("subtopic") for i, _ in tabs[tab] if i.get("subtopic"))
         sections += [_newest(tabs[tab], lambda i, s=s: i.get("subtopic") == s, SECTION_ROWS) for s in subs]
     linux = [s for s in tabs["tech"] if s[0].get("subtopic") == "linux"]  # the Linux view under the Tech chip
-    # what each chip really lists: Tech is its whole topic, and the AI view has its own first page
+    # what each chip really lists: Tech is its whole topic, US is split from Politics, and the AI view has its own first page
     shown = {
         **tabs,
+        # the US chip's General view: politics has its own view (and its own page, below)
+        "us": [s for s in tabs["us"] if s[0].get("subtopic") != "politics"],
         "ai": [s for s in tabs["tech"] if is_ai(s[0])],
         # feed.ts viewStories: the Science chip has every story tagged science, not only the science feeds'
         "science": sorted(

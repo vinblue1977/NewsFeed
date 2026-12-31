@@ -194,7 +194,7 @@ describe('feed helpers', () => {
     expect(storyPage(us, 'cn', 1)?.related.map((s) => s.item.id)).toEqual(['n']);  // a US news story: the rest of US, not politics
     expect(storyPage(us, 'cp')?.related.map((s) => s.item.id)).toEqual(['q', 'n', 'm2']);  // only one more politics story, so the page fills up from US
     expect(stories(us, 'politics').map((s) => s.item.id).sort()).toEqual(['p1', 'q']);  // a clustered story counts once, by its lead
-    expect(stories(us, 'us').map((s) => s.item.id).sort()).toEqual(['m2', 'n', 'p1', 'q']);  // US is the whole topic
+    expect(stories(us, 'us').map((s) => s.item.id).sort()).toEqual(['m2', 'n']);  // General: none of the politics stories
   });
 
   it('keeps related Technology stories in the same chip: AI with AI, Linux with Linux, the rest with the rest', () => {
@@ -273,7 +273,7 @@ describe('pictures and sections', () => {
     const out = sections(list, undefined);
     expect(out.map((s) => s.key)).toEqual(['us', 'us-politics', 'chicago', 'world']);
     expect(out.map((s) => s.label)).toEqual(['US', 'US Politics', 'Chicago', 'World']);
-    expect(out[0]?.total).toBe(3);  // "See all" opens the whole US chip, politics included
+    expect(out[0]?.total).toBe(1);  // "See all" opens US General, which has no politics
     expect(out[0]?.more).toEqual([]);  // the politics stories are in their own section
     expect(out[1]).toMatchObject({ total: 2, view: 'politics', topic: 'us' });
     expect(out[2]).toMatchObject({ total: 1, route: '#/discovery/chicago' });
@@ -302,12 +302,12 @@ describe('pictures and sections', () => {
       expect(orderedKeys(['nope', 'world', 'us', 'world'])).toEqual(['world', 'india', 'tech', 'business', 'us', 'us-politics', 'chicago']);
       expect(orderedKeys(['business', 'us'])).toEqual(['business', 'us', 'us-politics', 'chicago', 'world', 'india', 'tech']);
     });
-    it('puts the politics stories back into US when US Politics is hidden, and leaves them out when it is shown', () => {
-      const us = (hidden: string[]) => sections(list, undefined, hidden).find((s) => s.key === 'us');
-      const rows = (hidden: string[]) => [us(hidden)?.lead, ...(us(hidden)?.more ?? [])].map((x) => x?.item.id).sort();
-      expect(rows([])).toEqual(['u1']);
-      expect(rows(['us-politics'])).toEqual(['p1', 'u1']);  // not lost
-      expect([us([])?.total, us(['us-politics'])?.total]).toEqual([2, 2]);  // "See all" opens the whole US chip either way
+    it('leaves the politics stories out of US whether US Politics is shown or hidden', () => {
+      for (const hidden of [[], ['us-politics']]) {
+        const us = sections(list, undefined, hidden).find((s) => s.key === 'us');
+        expect([us?.lead, ...(us?.more ?? [])].map((x) => x?.item.id)).toEqual(['u1']);
+        expect(us?.total).toBe(1);  // the same list "See all" opens (US General)
+      }
       expect(sections(list, undefined, ['us-politics']).map((s) => s.key)).not.toContain('us-politics');
     });
     it('moves a key one place and stops at the ends', () => {
@@ -840,12 +840,12 @@ describe('timeBuckets', () => {
 describe('Politics view', () => {
   const it1 = (id: string, topic: Item['topic'], subtopic?: string): Item => ({ id, title: id, url: 'https://x.test/' + id, summary: '', published: '2026-11-16T10:00:00Z', source: 's', topic, ...(subtopic ? { subtopic } : {}) });
   it('is under US and lists only the US stories tagged politics', () => {
-    expect(SUB_CHIPS.us?.map((c) => c.id)).toEqual(['us', 'politics']);
+    expect(SUB_CHIPS.us?.map((c) => [c.id, c.label])).toEqual([['us', 'General'], ['politics', 'Politics']]);
     expect(chipFor('politics')).toBe('us');
     expect(topicLabel('politics')).toBe('Politics');
     const feed = { generated: '2026-11-16T11:00:00Z', items: [it1('a', 'us', 'politics'), it1('b', 'us'), it1('c', 'world', 'politics')], clusters: [], sources: {} } as unknown as Feed;
     expect(stories(feed, 'politics').map((s) => s.item.id)).toEqual(['a']);
-    expect(stories(feed, 'us').map((s) => s.item.id).sort()).toEqual(['a', 'b']);
+    expect(stories(feed, 'us').map((s) => s.item.id)).toEqual(['b']);  // no story in both views
   });
 });
 
